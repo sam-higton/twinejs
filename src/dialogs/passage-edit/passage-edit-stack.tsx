@@ -1,12 +1,12 @@
-import classNames from 'classnames';
 import * as React from 'react';
 import {
-	BackgroundDialogCard,
-	DialogCard
-} from '../../components/container/dialog-card';
-import {DialogStack} from '../../components/container/dialog-card/dialog-stack';
+	cascadedWindowRect,
+	WindowCard,
+	WindowLayer
+} from '../../components/container/window-card';
 import {TagGrid} from '../../components/tag';
 import {VisibleWhitespace} from '../../components/visible-whitespace';
+import {usePrefsContext} from '../../store/prefs';
 import {
 	passageWithId,
 	storyWithId,
@@ -14,6 +14,8 @@ import {
 } from '../../store/stories';
 import {
 	addPassageEditors,
+	FloatingDialogComponent,
+	isFloatingDialog,
 	removePassageEditors,
 	useDialogsContext
 } from '../context';
@@ -22,32 +24,69 @@ import {PassageEditContents} from './passage-edit-contents';
 import './passage-edit-stack.css';
 
 export interface PassageEditStackProps extends DialogComponentProps {
+	/**
+	 * IDs of passages being edited. The first is the one most recently opened or
+	 * used, and so on.
+	 */
 	passageIds: string[];
 	storyId: string;
 }
 
+// Space between a new window and dialogs docked at the side of the page. This
+// corresponds to --grid-size in CSS.
+
+const dockedDialogGap = 10;
+
 const InnerPassageEditStack: React.FC<PassageEditStackProps> = props => {
-	// eslint-disable-next-line @typescript-eslint/no-unused-vars
-	const {onChangeProps, onClose, passageIds, storyId, ...managementProps} =
-		props;
-	const {dispatch} = useDialogsContext();
+	const {onClose, passageIds, storyId} = props;
+	const {dialogs, dispatch} = useDialogsContext();
+	const {prefs} = usePrefsContext();
 	const {stories} = useStoriesContext();
-	const storyTagColors = storyWithId(stories, storyId).tagColors;
-	const passageInfo = passageIds.map(passageId => {
-		const passage = passageWithId(stories, storyId, passageId);
+	const story = storyWithId(stories, storyId);
 
-		return {name: passage.name, tags: passage.tags};
-	});
-	const style: React.CSSProperties = {};
+	// Each window is given a slot in a cascade when it first appears so that new
+	// windows don't completely cover existing ones. A slot is freed when its
+	// window closes. This is a ref because it only matters when a window is
+	// created--it doesn't need to cause a render.
 
-	if (managementProps.collapsed) {
-		style.height = `calc(var(--control-height) * ${passageIds.length})`;
+	const cascadeSlots = React.useRef<Record<string, number>>({});
 
-		if (managementProps.maximized) {
-			style.bottom = 0;
-			style.position = 'absolute';
+	for (const passageId of Object.keys(cascadeSlots.current)) {
+		if (!passageIds.includes(passageId)) {
+			delete cascadeSlots.current[passageId];
 		}
 	}
+
+	// Going backwards through the IDs means that if several windows open at
+	// once, the first passage ends up at the front of the cascade.
+
+	for (const passageId of [...passageIds].reverse()) {
+		if (cascadeSlots.current[passageId] === undefined) {
+			const used = Object.values(cascadeSlots.current);
+			let slot = 0;
+
+			while (used.includes(slot)) {
+				slot++;
+			}
+
+			cascadeSlots.current[passageId] = slot;
+		}
+	}
+
+	// If dialogs are docked at the side of the page, new windows should appear
+	// beside them instead of covering them.
+
+	const hasDockedDialogs = dialogs.some(dialog => !isFloatingDialog(dialog));
+	const rightInset = hasDockedDialogs ? prefs.dialogWidth + dockedDialogGap : 0;
+
+	// Windows are rendered in an order that doesn't change as they're raised,
+	// because moving them around in the DOM would cause the text field the user
+	// is working in to lose focus. They're layered using z-index instead.
+
+	const sortedPassageIds = React.useMemo(
+		() => [...passageIds].sort(),
+		[passageIds]
+	);
 
 	function handleClose(
 		passageId: string,
@@ -60,71 +99,59 @@ const InnerPassageEditStack: React.FC<PassageEditStackProps> = props => {
 		}
 	}
 
-	return (
-		<div
-			className={classNames('passage-edit-stack', {
-				collapsed: managementProps.collapsed
-			})}
-			style={style}
-		>
-			<DialogStack childKeys={passageIds}>
-				{passageIds.map((passageId, index) => {
-					if (index !== 0) {
-						return (
-							<BackgroundDialogCard
-								{...managementProps}
-								headerDisplayLabel={
-									<>
-										<TagGrid
-											tags={passageInfo[index].tags}
-											tagColors={storyTagColors}
-										/>
-										<VisibleWhitespace value={passageInfo[index].name} />
-									</>
-								}
-								headerLabel={passageInfo[index].name}
-								key={passageId}
-								onClose={event => handleClose(passageId, event)}
-								onRaise={() =>
-									dispatch(addPassageEditors(storyId, [passageId]))
-								}
-							>
-								<PassageEditContents
-									disabled
-									passageId={passageId}
-									storyId={storyId}
-								/>
-							</BackgroundDialogCard>
-						);
-					}
+	function handleRaise(passageId: string) {
+		// Move the passage to the start of the list, so we know it's the one the
+		// user is working with.
 
-					return (
-						<DialogCard
-							{...managementProps}
-							headerDisplayLabel={
-								<>
-									<TagGrid
-										tags={passageInfo[index].tags}
-										tagColors={storyTagColors}
-									/>
-									<VisibleWhitespace value={passageInfo[index].name} />
-								</>
-							}
-							headerLabel={passageInfo[index].name}
-							key={passageId}
-							maximizable
-							onClose={event => handleClose(passageId, event)}
-						>
-							<PassageEditContents passageId={passageId} storyId={storyId} />
-						</DialogCard>
-					);
-				})}
-			</DialogStack>
-		</div>
+		if (passageIds[0] !== passageId) {
+			dispatch(addPassageEditors(storyId, [passageId]));
+		}
+	}
+
+	return (
+		<WindowLayer className="passage-edit-stack">
+			{sortedPassageIds.map(passageId => {
+				const passage = passageWithId(stories, storyId, passageId);
+
+				return (
+					<WindowCard
+						active={passageIds[0] === passageId}
+						className="passage-edit-window"
+						defaultRect={bounds =>
+							cascadedWindowRect(
+								bounds,
+								cascadeSlots.current[passageId] ?? 0,
+								prefs.dialogWidth,
+								rightInset
+							)
+						}
+						headerDisplayLabel={
+							<>
+								<TagGrid tags={passage.tags} tagColors={story.tagColors} />
+								<VisibleWhitespace value={passage.name} />
+							</>
+						}
+						headerLabel={passage.name}
+						key={passageId}
+						onClose={event => handleClose(passageId, event)}
+						onRaise={() => handleRaise(passageId)}
+					>
+						<PassageEditContents passageId={passageId} storyId={storyId} />
+					</WindowCard>
+				);
+			})}
+		</WindowLayer>
 	);
 };
 
-export const PassageEditStack: React.FC<PassageEditStackProps> = props => {
+/**
+ * Shows editors for passages in a story, each in its own window that can be
+ * moved around so that several passages can be worked on side by side.
+ *
+ * Although this is managed as a single dialog, it renders a window per passage.
+ */
+export const PassageEditStack: React.FC<PassageEditStackProps> &
+	FloatingDialogComponent = props => {
 	const {passageIds, storyId} = props;
 	const {stories} = useStoriesContext();
 
@@ -156,3 +183,5 @@ export const PassageEditStack: React.FC<PassageEditStackProps> = props => {
 
 	return <InnerPassageEditStack {...props} />;
 };
+
+PassageEditStack.floating = true;

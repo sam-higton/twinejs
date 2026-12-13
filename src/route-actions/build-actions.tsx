@@ -1,4 +1,5 @@
 import {
+	IconBroadcast,
 	IconEyeglass,
 	IconFileText,
 	IconPlayerPlay,
@@ -12,6 +13,7 @@ import {CardContent} from '../components/container/card';
 import {CardButton} from '../components/control/card-button';
 import {IconButton} from '../components/control/icon-button';
 import {IconFileTwee} from '../components/image/icon';
+import {LivePreviewDialog, useDialogsContext} from '../dialogs';
 import {storyFileName} from '../electron/shared';
 import {Story} from '../store/stories';
 import {usePublishing} from '../store/use-publishing';
@@ -30,7 +32,13 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 	const [publishError, setPublishError] = React.useState<Error>();
 	const [testError, setTestError] = React.useState<Error>();
 	const {playStory, proofStory, testStory} = useStoryLaunch();
+	const {dialogs, dispatch: dialogsDispatch} = useDialogsContext();
 	const {t} = useTranslation();
+	const livePreviewIndex = dialogs.findIndex(
+		dialog =>
+			dialog.component === LivePreviewDialog &&
+			dialog.props?.storyId === story?.id
+	);
 
 	function resetErrors() {
 		setPlayError(undefined);
@@ -95,6 +103,22 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 		}
 	}
 
+	function handleToggleLivePreview() {
+		if (!story) {
+			throw new Error('No story provided to preview');
+		}
+
+		if (livePreviewIndex !== -1) {
+			dialogsDispatch({type: 'removeDialog', index: livePreviewIndex});
+		} else {
+			dialogsDispatch({
+				type: 'addDialog',
+				component: LivePreviewDialog,
+				props: {storyId: story.id}
+			});
+		}
+	}
+
 	function handleExportAsTwee() {
 		if (!story) {
 			throw new Error('No story provided to export');
@@ -143,6 +167,14 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 					/>
 				</CardContent>
 			</CardButton>
+			<IconButton
+				disabled={!story}
+				icon={<IconBroadcast />}
+				label={t('routeActions.build.livePreview')}
+				onClick={handleToggleLivePreview}
+				selectable
+				selected={livePreviewIndex !== -1}
+			/>
 			<CardButton
 				ariaLabel={proofError?.message ?? ''}
 				disabled={!story}

@@ -1,4 +1,4 @@
-import {app, ipcMain} from 'electron';
+import {app, dialog, ipcMain} from 'electron';
 import {initIpc} from '../ipc';
 import {loadPrefs} from '../prefs';
 import {saveJsonFile} from '../json-file';
@@ -12,12 +12,20 @@ import {
 import {Story} from '../../../store/stories';
 import {fakePendingStoryFormat, fakePrefs, fakeStory} from '../../../test-util';
 import {loadStoryFormats} from '../story-formats';
+import {deleteStoryTwee, renameStoryTwee, saveStoryTwee} from '../twee-file';
 
 jest.mock('../json-file');
 jest.mock('../prefs');
 jest.mock('../scratch-file');
 jest.mock('../story-file');
 jest.mock('../story-formats');
+jest.mock('../twee-file');
+
+// Lets queued promise chains settle.
+
+function resolveAllPromises() {
+	return new Promise(resolve => setTimeout(resolve, 0));
+}
 
 describe('initIpc()', () => {
 	const deleteStoryMock = deleteStory as jest.Mock;
@@ -31,6 +39,10 @@ describe('initIpc()', () => {
 	const renameStoryMock = renameStory as jest.Mock;
 	const saveJsonFileMock = saveJsonFile as jest.Mock;
 	const saveStoryHtmlMock = saveStoryHtml as jest.Mock;
+	const deleteStoryTweeMock = deleteStoryTwee as jest.Mock;
+	const renameStoryTweeMock = renameStoryTwee as jest.Mock;
+	const saveStoryTweeMock = saveStoryTwee as jest.Mock;
+	const showErrorBoxMock = dialog.showErrorBox as jest.Mock;
 
 	beforeEach(() => {
 		saveStoryHtmlMock.mockResolvedValue(undefined);
@@ -299,6 +311,181 @@ describe('initIpc()', () => {
 		});
 	});
 
+	describe('the listeners it adds for Twee file events', () => {
+		const story = {id: 'mock-story-id', name: 'mock-story-name'};
+		const story2 = {id: 'mock-story-id', name: 'mock-story-name-2'};
+		let deleteListener: any[];
+		let renameListener: any[];
+		let saveListener: any[];
+
+		beforeEach(() => {
+			jest.spyOn(console, 'warn').mockReturnValue();
+			deleteListener = onMock.mock.calls.find(
+				call => call[0] === 'delete-story-twee'
+			);
+			renameListener = onMock.mock.calls.find(
+				call => call[0] === 'rename-story-twee'
+			);
+			saveListener = onMock.mock.calls.find(
+				call => call[0] === 'save-story-twee'
+			);
+		});
+
+		it('are added', () => {
+			expect(deleteListener).not.toBeUndefined();
+			expect(renameListener).not.toBeUndefined();
+			expect(saveListener).not.toBeUndefined();
+		});
+
+		describe('the listener for save-story-twee events', () => {
+			it('calls saveStoryTwee()', async () => {
+				saveListener[1]({}, story, 'mock-twee');
+				await resolveAllPromises();
+				expect(saveStoryTweeMock.mock.calls).toEqual([[story, 'mock-twee']]);
+				expect(showErrorBoxMock).not.toHaveBeenCalled();
+			});
+
+			it("doesn't throw, but shows an error dialog and doesn't save if the Twee isn't a string", async () => {
+				expect(() => saveListener[1]({}, story, 1)).not.toThrow();
+				await resolveAllPromises();
+				expect(saveStoryTweeMock).not.toHaveBeenCalled();
+				expect(showErrorBoxMock.mock.calls).toEqual([
+					['electron.errors.tweeSave', expect.any(String)]
+				]);
+			});
+
+			it.each([
+				['an empty string', ''],
+				['only whitespace', ' \n\t']
+			])(
+				"shows an error dialog and doesn't save if the Twee is %s",
+				async (_, twee) => {
+					saveListener[1]({}, story, twee);
+					await resolveAllPromises();
+					expect(saveStoryTweeMock).not.toHaveBeenCalled();
+					expect(showErrorBoxMock.mock.calls).toEqual([
+						['electron.errors.tweeSave', expect.any(String)]
+					]);
+				}
+			);
+
+			it('shows an error dialog if saveStoryTwee() rejects', async () => {
+				saveStoryTweeMock.mockRejectedValue(new Error('mock-save-error'));
+				saveListener[1]({}, story, 'mock-twee');
+				await resolveAllPromises();
+				expect(showErrorBoxMock.mock.calls).toEqual([
+					['electron.errors.tweeSave', 'mock-save-error']
+				]);
+			});
+		});
+
+		describe('the listener for rename-story-twee events', () => {
+			it('calls renameStoryTwee()', async () => {
+				renameListener[1]({}, story, story2);
+				await resolveAllPromises();
+				expect(renameStoryTweeMock.mock.calls).toEqual([[story, story2]]);
+				expect(showErrorBoxMock).not.toHaveBeenCalled();
+			});
+
+			it('shows an error dialog if renameStoryTwee() rejects', async () => {
+				renameStoryTweeMock.mockRejectedValue(new Error('mock-rename-error'));
+				renameListener[1]({}, story, story2);
+				await resolveAllPromises();
+				expect(showErrorBoxMock.mock.calls).toEqual([
+					['electron.errors.tweeSave', 'mock-rename-error']
+				]);
+			});
+		});
+
+		describe('the listener for delete-story-twee events', () => {
+			it('calls deleteStoryTwee()', async () => {
+				deleteListener[1]({}, story);
+				await resolveAllPromises();
+				expect(deleteStoryTweeMock.mock.calls).toEqual([[story]]);
+				expect(showErrorBoxMock).not.toHaveBeenCalled();
+			});
+
+			it('shows an error dialog if deleteStoryTwee() rejects', async () => {
+				deleteStoryTweeMock.mockRejectedValue(new Error('mock-delete-error'));
+				deleteListener[1]({}, story);
+				await resolveAllPromises();
+				expect(showErrorBoxMock.mock.calls).toEqual([
+					['electron.errors.tweeSave', 'mock-delete-error']
+				]);
+			});
+		});
+
+		it('handles events one at a time, in the order they were received', async () => {
+			const order: string[] = [];
+			let finishRename: () => void = () => {};
+			let finishSave: () => void = () => {};
+
+			renameStoryTweeMock.mockImplementation(() => {
+				order.push('rename started');
+				return new Promise<void>(resolve => {
+					finishRename = () => {
+						order.push('rename finished');
+						resolve();
+					};
+				});
+			});
+			saveStoryTweeMock.mockImplementation(() => {
+				order.push('save started');
+				return new Promise<void>(resolve => {
+					finishSave = () => {
+						order.push('save finished');
+						resolve();
+					};
+				});
+			});
+			deleteStoryTweeMock.mockImplementation(async () => {
+				order.push('delete');
+			});
+
+			renameListener[1]({}, story, story2);
+			saveListener[1]({}, story2, 'mock-twee');
+			deleteListener[1]({}, story2);
+			await resolveAllPromises();
+			expect(order).toEqual(['rename started']);
+			finishRename();
+			await resolveAllPromises();
+			expect(order).toEqual(['rename started', 'rename finished', 'save started']);
+			finishSave();
+			await resolveAllPromises();
+			expect(order).toEqual([
+				'rename started',
+				'rename finished',
+				'save started',
+				'save finished',
+				'delete'
+			]);
+		});
+
+		it('only shows an error dialog for the first failure, but keeps handling events', async () => {
+			saveStoryTweeMock.mockRejectedValueOnce(new Error('mock-error-1'));
+			saveStoryTweeMock.mockRejectedValueOnce(new Error('mock-error-2'));
+			renameStoryTweeMock.mockRejectedValue(new Error('mock-error-3'));
+			deleteStoryTweeMock.mockRejectedValue(new Error('mock-error-4'));
+			saveListener[1]({}, story, 'mock-twee-1');
+			saveListener[1]({}, story, 'mock-twee-2');
+			saveListener[1]({}, story, 1);
+			renameListener[1]({}, story, story2);
+			deleteListener[1]({}, story2);
+			saveListener[1]({}, story, 'mock-twee-3');
+			await resolveAllPromises();
+			expect(showErrorBoxMock.mock.calls).toEqual([
+				['electron.errors.tweeSave', 'mock-error-1']
+			]);
+			expect(saveStoryTweeMock.mock.calls).toEqual([
+				[story, 'mock-twee-1'],
+				[story, 'mock-twee-2'],
+				[story, 'mock-twee-3']
+			]);
+			expect(renameStoryTweeMock).toHaveBeenCalledTimes(1);
+			expect(deleteStoryTweeMock).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('the handler it adds to the app will-quit event', () => {
 		let saveListeners: any[];
 		let quitListeners: any[];
@@ -346,6 +533,32 @@ describe('initIpc()', () => {
 			expect(saveStoryHtmlMock.mock.calls).toEqual([
 				[story, 'test-story-html-2']
 			]);
+		});
+
+		it('waits for pending Twee file changes to finish', async () => {
+			let finishSave: () => void = () => {};
+			let quitFinished = false;
+
+			saveStoryTweeMock.mockImplementation(
+				() => new Promise<void>(resolve => (finishSave = resolve))
+			);
+			onMock.mock.calls.find(call => call[0] === 'save-story-twee')[1](
+				{},
+				{id: 'mock-story-id', name: 'mock-story-name'},
+				'mock-twee'
+			);
+
+			const quitting = quitListeners[1]().then(() => (quitFinished = true));
+
+			for (let i = 0; i < 10; i++) {
+				await Promise.resolve();
+			}
+
+			expect(saveStoryTweeMock).toHaveBeenCalledTimes(1);
+			expect(quitFinished).toBe(false);
+			finishSave();
+			await quitting;
+			expect(quitFinished).toBe(true);
 		});
 
 		it('does nothing if there are no debounced story saves pending', async () => {

@@ -53,6 +53,12 @@ describe('loadAppPrefs and getAppPrefs', () => {
 		expect(getAppPref('scratchFolderPath')).toBe('args-path');
 	});
 
+	it('recognizes the tweeFolderPath pref', () => {
+		minimistMock.mockReturnValue({tweeFolderPath: 'mock-twee-folder-path'});
+		loadAppPrefs();
+		expect(getAppPref('tweeFolderPath')).toBe('mock-twee-folder-path');
+	});
+
 	it("ignores values in the app prefs file that aren't known prefs", () => {
 		mockJsonFile({anUnrecognizedKey: 'fail'});
 		loadAppPrefs();

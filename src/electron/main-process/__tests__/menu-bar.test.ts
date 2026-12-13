@@ -6,11 +6,13 @@ import {
 } from '../story-directory';
 import {getAppPref} from '../app-prefs';
 import {toggleHardwareAcceleration} from '../hardware-acceleration';
+import {revealTweeDirectory} from '../twee-file';
 
 jest.mock('electron');
 jest.mock('../app-prefs');
 jest.mock('../hardware-acceleration');
 jest.mock('../story-directory');
+jest.mock('../twee-file');
 
 function hasItemWithRole(menu: MenuItemConstructorOptions, roleName: string) {
 	return (
@@ -29,6 +31,7 @@ describe('initMenuBar', () => {
 	let openDevToolsMock: jest.Mock;
 	const openExternalMock = shell.openExternal as jest.Mock;
 	const revealStoryDirectoryMock = revealStoryDirectory as jest.Mock;
+	const revealTweeDirectoryMock = revealTweeDirectory as jest.Mock;
 	let setApplicationMenuSpy: jest.SpyInstance;
 
 	beforeEach(() => {
@@ -112,6 +115,17 @@ describe('initMenuBar', () => {
 			expect(item).not.toBeUndefined();
 			item.click();
 			expect(revealStoryDirectoryMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('adds a Show Twee Folder menu item to the View menu', () => {
+			const item = setApplicationMenuSpy.mock.calls[0][0][2].submenu.find(
+				(item: any) => item.label === 'electron.menuBar.showTweeFolder'
+			);
+
+			expect(item).not.toBeUndefined();
+			item.click();
+			expect(revealTweeDirectoryMock).toHaveBeenCalledTimes(1);
+			expect(revealStoryDirectoryMock).not.toHaveBeenCalled();
 		});
 
 		it('creates a Window menu with standard menu items', () => {
@@ -280,6 +294,17 @@ describe('initMenuBar', () => {
 			expect(item).not.toBeUndefined();
 			item.click();
 			expect(revealStoryDirectoryMock).toHaveBeenCalledTimes(1);
+		});
+
+		it('adds a Show Twee Folder menu item to the View menu', () => {
+			const item = setApplicationMenuSpy.mock.calls[0][0][2].submenu.find(
+				(item: any) => item.label === 'electron.menuBar.showTweeFolder'
+			);
+
+			expect(item).not.toBeUndefined();
+			item.click();
+			expect(revealTweeDirectoryMock).toHaveBeenCalledTimes(1);
+			expect(revealStoryDirectoryMock).not.toHaveBeenCalled();
 		});
 
 		it('creates a Window menu with standard menu items', () => {

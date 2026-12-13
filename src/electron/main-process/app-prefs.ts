@@ -10,14 +10,16 @@ export type AppPrefName =
 	| 'disableHardwareAcceleration'
 	| 'scratchFolderPath'
 	| 'scratchFileCleanupAge'
-	| 'storyLibraryFolderPath';
+	| 'storyLibraryFolderPath'
+	| 'tweeFolderPath';
 
 const prefNames: AppPrefName[] = [
 	'backupFolderPath',
 	'disableHardwareAcceleration',
 	'scratchFolderPath',
 	'scratchFileCleanupAge',
-	'storyLibraryFolderPath'
+	'storyLibraryFolderPath',
+	'tweeFolderPath'
 ];
 const prefs: Partial<Record<AppPrefName, unknown>> = {};
 let prefsLoaded = false;

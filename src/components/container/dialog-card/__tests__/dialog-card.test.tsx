@@ -171,6 +171,97 @@ describe('<DialogCard>', () => {
 		).toBeInTheDocument();
 	});
 
+	describe('layering', () => {
+		function renderCard(props?: Partial<DialogCardProps>) {
+			return (
+				<DialogCard
+					collapsed={false}
+					headerLabel="mock-header-label"
+					onChangeCollapsed={jest.fn()}
+					onChangeHighlighted={jest.fn()}
+					onChangeMaximized={jest.fn()}
+					onClose={jest.fn()}
+					{...props}
+				/>
+			);
+		}
+
+		function zIndex(name: string) {
+			return parseInt(screen.getByRole('dialog', {name}).style.zIndex);
+		}
+
+		it('has a z-index', () => {
+			renderComponent();
+			expect(zIndex('mock-header-label')).not.toBeNaN();
+		});
+
+		it('keeps the same z-index when rerendered', () => {
+			const {rerender} = render(renderCard());
+			const before = zIndex('mock-header-label');
+
+			rerender(renderCard({collapsed: true}));
+			expect(zIndex('mock-header-label')).toBe(before);
+		});
+
+		it('is created in front of existing cards', () => {
+			render(renderCard({headerLabel: 'first'}));
+			render(renderCard({headerLabel: 'second'}));
+			expect(zIndex('second')).toBeGreaterThan(zIndex('first'));
+		});
+
+		it('moves in front of other cards when a pointer is pressed inside it', () => {
+			render(renderCard({headerLabel: 'first'}));
+			render(renderCard({headerLabel: 'second'}));
+			fireEvent.pointerDown(screen.getByText('first'));
+			expect(zIndex('first')).toBeGreaterThan(zIndex('second'));
+
+			// ... and the other card can be brought back.
+
+			fireEvent.pointerDown(screen.getByText('second'));
+			expect(zIndex('second')).toBeGreaterThan(zIndex('first'));
+		});
+
+		it("doesn't change z-index when a pointer is pressed inside it if it's already in front", () => {
+			render(renderCard({headerLabel: 'first'}));
+			render(renderCard({headerLabel: 'second'}));
+
+			const before = zIndex('second');
+
+			fireEvent.pointerDown(screen.getByText('second'));
+			expect(zIndex('second')).toBe(before);
+		});
+
+		it('moves in front of other cards when it becomes highlighted', () => {
+			const {rerender} = render(renderCard({headerLabel: 'first'}));
+
+			render(renderCard({headerLabel: 'second'}));
+			expect(zIndex('first')).toBeLessThan(zIndex('second'));
+			rerender(renderCard({headerLabel: 'first', highlighted: true}));
+			expect(zIndex('first')).toBeGreaterThan(zIndex('second'));
+		});
+
+		it("doesn't move behind other cards when it stops being highlighted", () => {
+			const {rerender} = render(
+				renderCard({headerLabel: 'first', highlighted: true})
+			);
+
+			render(renderCard({headerLabel: 'second'}));
+			rerender(renderCard({headerLabel: 'first', highlighted: true}));
+
+			// The card was highlighted on creation, before the second existed, so
+			// it's behind. Toggling highlight should raise it once.
+
+			rerender(renderCard({headerLabel: 'first', highlighted: false}));
+			rerender(renderCard({headerLabel: 'first', highlighted: true}));
+
+			const raised = zIndex('first');
+
+			expect(raised).toBeGreaterThan(zIndex('second'));
+			rerender(renderCard({headerLabel: 'first', highlighted: false}));
+			expect(zIndex('first')).toBe(raised);
+		});
+	});
+
 	it('is accessible', async () => {
 		const {container} = renderComponent();
 

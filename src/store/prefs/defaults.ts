@@ -31,6 +31,7 @@ export const defaults = (): PrefsState => ({
 	storyListSort: 'name',
 	storyListTagFilter: [],
 	storyTagColors: {},
+	tweeSync: true,
 	useCodeMirror: true,
 	welcomeSeen: false,
 });

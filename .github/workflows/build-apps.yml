@@ -1,0 +1,90 @@
+name: Build and publish apps
+
+# Builds the macOS and Windows apps on every push to a branch, then publishes
+# them as a prerelease in this repository. Each branch has one of these
+# releases, tagged `build-<branch>`. A new push to the branch replaces it.
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  # Needed to create releases and their tags.
+  contents: write
+
+concurrency:
+  # If a branch is pushed to again mid-build, only the newest push matters.
+  group: build-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and publish
+    # Both apps are built on macOS. The Mac app can only be built there, and
+    # the Windows installer can be built there too.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          cache: npm
+          node-version: 22
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: |
+          npm run build:web
+          npm run build:electron-main
+      - name: Package apps
+        # There's no signing certificate here, so:
+        #
+        # - The Mac app is signed ad hoc (`identity=-`). An app with no
+        #   signature at all won't launch on Apple Silicon.
+        # - The hardened runtime is turned off, because it refuses to load the
+        #   app's own frameworks when they're only signed ad hoc.
+        # - The Windows installer isn't signed.
+        #
+        # Both operating systems will warn about this when the app is first
+        # opened.
+        run: >
+          npx electron-builder
+          --config electron-builder.config.js
+          --mac --windows
+          -c.mac.identity=-
+          -c.mac.hardenedRuntime=false
+          --publish=never
+      - name: Publish release
+        env:
+          BRANCH: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          slug=$(printf '%s' "$BRANCH" | tr -c 'A-Za-z0-9._-' '-')
+          tag="build-$slug"
+          version=$(node -p "require('./package.json').version")
+          short_sha=$(printf '%s' "$GITHUB_SHA" | cut -c 1-7)
+
+          cat > release-notes.md <<EOF
+          Automatic build of the \`$BRANCH\` branch at $GITHUB_SHA. It's replaced each time the branch is pushed to.
+
+          These apps aren't signed by a registered developer, so your computer will warn you the first time you open them:
+
+          - **macOS:** open the app, dismiss the warning, then go to System Settings > Privacy & Security and choose Open Anyway.
+          - **Windows:** on the SmartScreen warning, choose More info, then Run anyway.
+          EOF
+
+          # Remove the previous build of this branch, if there is one. The tag
+          # is removed separately in case it's been left behind with no release.
+
+          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
+          gh api --method DELETE "repos/$GH_REPO/git/refs/tags/$tag" >/dev/null 2>&1 || true
+
+          gh release create "$tag" \
+            dist/electron/Twine-*-macOS.dmg \
+            dist/electron/Twine-*-Windows.exe \
+            --notes-file release-notes.md \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Twine $version ($BRANCH, $short_sha)"

@@ -6,6 +6,7 @@ import {CheckboxButton} from '../components/control/checkbox-button';
 import {FontSelect} from '../components/control/font-select';
 import {TextSelect} from '../components/control/text-select';
 import {setPref, usePrefsContext} from '../store/prefs';
+import {isElectronRenderer} from '../util/is-electron';
 import {closestAppLocale, locales} from '../util/locales';
 import './app-prefs.css';
 
@@ -86,6 +87,13 @@ export const AppPrefsDialog: React.FC<
 					onChange={handleUseCodeMirrorChange}
 					value={prefs.useCodeMirror}
 				/>
+				{isElectronRenderer() && (
+					<CheckboxButton
+						label={t('dialogs.appPrefs.tweeSync')}
+						onChange={value => dispatch(setPref('tweeSync', value))}
+						value={prefs.tweeSync}
+					/>
+				)}
 				<p className="font-explanation">
 					{t('dialogs.appPrefs.fontExplanation')}
 				</p>

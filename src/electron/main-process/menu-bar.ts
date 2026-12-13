@@ -13,6 +13,7 @@ import {i18n} from './locales';
 import {checkForUpdate} from './check-for-update';
 import {toggleHardwareAcceleration} from './hardware-acceleration';
 import {getAppPref} from './app-prefs';
+import {revealTweeDirectory} from './twee-file';
 
 export function initMenuBar() {
 	const template: MenuItemConstructorOptions[] = [
@@ -51,6 +52,10 @@ export function initMenuBar() {
 				{
 					label: i18n.t('electron.menuBar.showStoryLibrary'),
 					click: revealStoryDirectory
+				},
+				{
+					label: i18n.t('electron.menuBar.showTweeFolder'),
+					click: revealTweeDirectory
 				},
 				{type: 'separator'},
 				{role: 'resetZoom'},
