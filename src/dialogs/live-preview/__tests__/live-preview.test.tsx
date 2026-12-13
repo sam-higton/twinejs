@@ -3,7 +3,8 @@ import {axe} from 'jest-axe';
 import * as React from 'react';
 import {Story} from '../../../store/stories';
 import {useLivePreview} from '../../../store/use-live-preview';
-import {FakeStateProvider, fakeStory} from '../../../test-util';
+import {PrefsState, usePrefsContext} from '../../../store/prefs';
+import {fakePrefs, FakeStateProvider, fakeStory} from '../../../test-util';
 import {DialogsContext, isFloatingDialog} from '../../context';
 import {Dialog} from '../../dialogs.types';
 import {PassageEditStack} from '../../passage-edit';
@@ -16,17 +17,32 @@ describe('<LivePreviewDialog>', () => {
 	const useLivePreviewMock = useLivePreview as jest.Mock;
 	let story: Story;
 
+	// Shows the value of a preference, so tests can see it change.
+
+	const PrefInspector: React.FC = () => {
+		const {prefs} = usePrefsContext();
+
+		return (
+			<div data-testid="pref-inspector">{`${prefs.livePreviewTestTools}`}</div>
+		);
+	};
+
 	function renderComponent(
 		props?: Partial<LivePreviewDialogProps>,
 		dialogs: Dialog[] = [],
-		stories: Story[] = [story]
+		stories: Story[] = [story],
+		prefs: Partial<PrefsState> = {}
 	) {
 		const onClose = jest.fn();
 
 		return {
 			onClose,
 			...render(
-				<FakeStateProvider stories={stories}>
+				<FakeStateProvider
+					prefs={fakePrefs({livePreviewTestTools: false, ...prefs})}
+					stories={stories}
+				>
+					<PrefInspector />
 					<DialogsContext.Provider value={{dialogs, dispatch: jest.fn()}}>
 						<LivePreviewDialog
 							collapsed={false}
@@ -131,12 +147,12 @@ describe('<LivePreviewDialog>', () => {
 			renderComponent({}, [
 				fakeEditStack(story.id, [story.passages[2].id, story.passages[0].id])
 			]);
-			expect(lastPreviewOptions()).toEqual({startId: story.passages[2].id});
+			expect(lastPreviewOptions().startId).toBe(story.passages[2].id);
 		});
 
 		it("doesn't set where the preview starts if no passages are being edited", () => {
 			renderComponent();
-			expect(lastPreviewOptions()).toEqual({startId: undefined});
+			expect(lastPreviewOptions().startId).toBeUndefined();
 		});
 
 		it('ignores passage editors for other stories', () => {
@@ -147,7 +163,7 @@ describe('<LivePreviewDialog>', () => {
 				[fakeEditStack(otherStory.id, [otherStory.passages[0].id])],
 				[story, otherStory]
 			);
-			expect(lastPreviewOptions()).toEqual({startId: undefined});
+			expect(lastPreviewOptions().startId).toBeUndefined();
 		});
 
 		it("doesn't set where the preview starts when toggled off", () => {
@@ -159,7 +175,7 @@ describe('<LivePreviewDialog>', () => {
 
 			fireEvent.click(button);
 			expect(button).toHaveAttribute('aria-pressed', 'false');
-			expect(lastPreviewOptions()).toEqual({startId: undefined});
+			expect(lastPreviewOptions().startId).toBeUndefined();
 		});
 
 		it('sets where the preview starts again when toggled back on', () => {
@@ -172,7 +188,49 @@ describe('<LivePreviewDialog>', () => {
 			fireEvent.click(button);
 			fireEvent.click(button);
 			expect(button).toHaveAttribute('aria-pressed', 'true');
-			expect(lastPreviewOptions()).toEqual({startId: story.passages[2].id});
+			expect(lastPreviewOptions().startId).toBe(story.passages[2].id);
+		});
+	});
+
+	describe('the button to show test tools', () => {
+		function getButton() {
+			return screen.getByRole('button', {
+				name: 'dialogs.livePreview.testTools'
+			});
+		}
+
+		it("is off, and doesn't ask for test tools, if the preference is off", () => {
+			renderComponent();
+			expect(getButton()).toHaveAttribute('aria-pressed', 'false');
+			expect(lastPreviewOptions().testTools).toBe(false);
+		});
+
+		it('is on, and asks for test tools, if the preference is on', () => {
+			renderComponent({}, [], [story], {livePreviewTestTools: true});
+			expect(getButton()).toHaveAttribute('aria-pressed', 'true');
+			expect(lastPreviewOptions().testTools).toBe(true);
+		});
+
+		it('turns the preference on when clicked while off', () => {
+			renderComponent();
+			fireEvent.click(getButton());
+			expect(screen.getByTestId('pref-inspector')).toHaveTextContent('true');
+			expect(getButton()).toHaveAttribute('aria-pressed', 'true');
+			expect(lastPreviewOptions().testTools).toBe(true);
+		});
+
+		it('turns the preference off when clicked while on', () => {
+			renderComponent({}, [], [story], {livePreviewTestTools: true});
+			fireEvent.click(getButton());
+			expect(screen.getByTestId('pref-inspector')).toHaveTextContent('false');
+			expect(getButton()).toHaveAttribute('aria-pressed', 'false');
+			expect(lastPreviewOptions().testTools).toBe(false);
+		});
+
+		it("doesn't change where the preview starts", () => {
+			renderComponent({}, [fakeEditStack(story.id, [story.passages[2].id])]);
+			fireEvent.click(getButton());
+			expect(lastPreviewOptions().startId).toBe(story.passages[2].id);
 		});
 	});
 

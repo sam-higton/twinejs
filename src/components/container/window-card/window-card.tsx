@@ -7,6 +7,7 @@ import {
 } from '@tabler/icons';
 import classNames from 'classnames';
 import * as React from 'react';
+import {unstable_batchedUpdates} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import useErrorBoundary from 'use-error-boundary';
 import {IconButton} from '../../control/icon-button';
@@ -64,9 +65,16 @@ const resizeEdges: WindowResizeEdge[] = ['e', 's', 'se', 'sw', 'w'];
 const dragThreshold = 3;
 
 // Controls that can appear in a title bar. Using one of these should never be
-// treated as an attempt to move or maximize the window.
+// treated as an attempt to move or maximize the window. Anything else in a
+// title bar that handles the pointer itself, like a tab that can be dragged
+// out of the window, can opt out with a `data-window-drag="none"` attribute.
 
-const titleBarControls = 'a, button, input, select';
+const titleBarControls = 'a, button, input, select, [data-window-drag="none"]';
+
+// How long the animation between window modes lasts. This must match the
+// transition in CSS.
+
+const modeAnimationDuration = 150;
 
 /**
  * A window that floats above the page. It can be dragged by its title bar,
@@ -92,6 +100,17 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 	const [mode, setMode] = React.useState<WindowMode>(defaultMode);
 	const [rect, setRect] = React.useState<WindowRect>();
 	const [dragging, setDragging] = React.useState(false);
+
+	// While the window is being moved, this is where it was when the move
+	// started. See where this is used when rendering for why.
+
+	const [moveOrigin, setMoveOrigin] =
+		React.useState<Pick<WindowRect, 'left' | 'top'>>();
+
+	// Changes of mode are animated, but only those. In particular, a window must
+	// never animate towards where it's being dragged or resized to.
+
+	const [animating, setAnimating] = React.useState(false);
 	const {raise, zIndex} = useWindowStacking();
 	const {didCatch, ErrorBoundary, error} = useErrorBoundary();
 	const {t} = useTranslation();
@@ -158,6 +177,17 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 
 	React.useEffect(() => () => endDrag.current?.(), []);
 
+	React.useEffect(() => {
+		if (animating) {
+			const timeout = window.setTimeout(
+				() => setAnimating(false),
+				modeAnimationDuration
+			);
+
+			return () => window.clearTimeout(timeout);
+		}
+	}, [animating, mode]);
+
 	function handleRaise() {
 		raise();
 		onRaise?.();
@@ -170,10 +200,14 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 	}
 
 	function toggleMode(value: WindowMode) {
+		setAnimating(true);
 		setMode(mode => (mode === value ? 'floating' : value));
 	}
 
-	function startDrag(event: React.PointerEvent, kind: 'move' | WindowResizeEdge) {
+	function startDrag(
+		event: React.PointerEvent,
+		kind: 'move' | WindowResizeEdge
+	) {
 		if (!rect || !container.current) {
 			return;
 		}
@@ -251,17 +285,27 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 				return;
 			}
 
-			if (!moved) {
-				moved = true;
-				setDragging(true);
-			}
+			// This is a native event listener, where React would otherwise render
+			// again after every one of these state changes.
 
-			if (kind === 'move') {
-				setMode('floating');
-				setRect(moveWindowRect(startRect, deltaLeft, deltaTop, bounds));
-			} else {
-				setRect(resizeWindowRect(startRect, kind, deltaLeft, deltaTop, bounds));
-			}
+			unstable_batchedUpdates(() => {
+				if (!moved) {
+					moved = true;
+					setAnimating(false);
+					setDragging(true);
+
+					if (kind === 'move') {
+						setMode('floating');
+						setMoveOrigin({left: startRect.left, top: startRect.top});
+					}
+				}
+
+				setRect(
+					kind === 'move'
+						? moveWindowRect(startRect, deltaLeft, deltaTop, bounds)
+						: resizeWindowRect(startRect, kind, deltaLeft, deltaTop, bounds)
+				);
+			});
 		}
 
 		function handleEnd() {
@@ -270,7 +314,10 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 			window.removeEventListener('pointercancel', handleEnd);
 			document.body.classList.remove('dragging-window');
 			endDrag.current = undefined;
-			setDragging(false);
+			unstable_batchedUpdates(() => {
+				setDragging(false);
+				setMoveOrigin(undefined);
+			});
 		}
 
 		window.addEventListener('pointermove', handleMove);
@@ -287,9 +334,24 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 		style.visibility = 'hidden';
 	} else if (mode === 'floating') {
 		style.height = rect.height;
-		style.left = rect.left;
-		style.top = rect.top;
 		style.width = rect.width;
+
+		if (moveOrigin) {
+			// While the window is being moved, leave it where it started as far as
+			// layout is concerned, and shift it with a transform instead. The
+			// browser can do that without laying out or repainting either the
+			// window or what it passes over, which is what keeps a drag from
+			// stuttering or flickering when either of those is expensive to draw.
+
+			style.left = moveOrigin.left;
+			style.top = moveOrigin.top;
+			style.transform = `translate3d(${rect.left - moveOrigin.left}px, ${
+				rect.top - moveOrigin.top
+			}px, 0)`;
+		} else {
+			style.left = rect.left;
+			style.top = rect.top;
+		}
 	}
 
 	return (
@@ -300,7 +362,7 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 				'window-card',
 				`mode-${mode}`,
 				className,
-				{dragging}
+				{animating, dragging}
 			)}
 			onFocusCapture={handleRaise}
 			onKeyDown={handleKeyDown}

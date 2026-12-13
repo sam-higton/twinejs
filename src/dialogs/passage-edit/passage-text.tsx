@@ -6,6 +6,7 @@ import {usePrefsContext} from '../../store/prefs';
 import {Passage, Story} from '../../store/stories';
 import {StoryFormat} from '../../store/story-formats';
 import {useCodeMirrorPassageHints} from '../../store/use-codemirror-passage-hints';
+import {useCodeMirrorVariableHints} from '../../store/use-codemirror-variable-hints';
 import {useFormatCodeMirrorMode} from '../../store/use-format-codemirror-mode';
 import {codeMirrorOptionsFromPrefs} from '../../util/codemirror-options';
 
@@ -19,6 +20,10 @@ export interface PassageTextProps {
 	storyFormatExtensionsDisabled?: boolean;
 }
 
+// Story formats where a `$` starts the name of a story variable.
+
+const variableFormats = /^(harlowe|sugarcube)$/i;
+
 export const PassageText: React.FC<PassageTextProps> = props => {
 	const {
 		disabled,
@@ -30,8 +35,16 @@ export const PassageText: React.FC<PassageTextProps> = props => {
 		storyFormatExtensionsDisabled
 	} = props;
 	const [localText, setLocalText] = React.useState(passage.text);
+	const [editor, setEditor] = React.useState<CodeMirror.Editor>();
 	const {prefs} = usePrefsContext();
 	const autocompletePassageNames = useCodeMirrorPassageHints(story);
+
+	useCodeMirrorVariableHints(
+		story,
+		passage,
+		editor,
+		variableFormats.test(storyFormat.name)
+	);
 	const mode =
 		useFormatCodeMirrorMode(storyFormat.name, storyFormat.version) ?? 'text';
 	const codeAreaContainerRef = React.useRef<HTMLDivElement>(null);
@@ -109,6 +122,7 @@ export const PassageText: React.FC<PassageTextProps> = props => {
 
 	const handleMount = React.useCallback(
 		(editor: CodeMirror.Editor) => {
+			setEditor(editor);
 			onEditorChange(editor);
 
 			// The potential combination of loading a mode and the dialog entrance

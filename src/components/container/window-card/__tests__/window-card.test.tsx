@@ -1,4 +1,4 @@
-import {fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
 import {WindowCard, WindowCardProps} from '../window-card';
@@ -53,6 +53,22 @@ describe('<WindowCard>', () => {
 		startDrag(element, start);
 		fireEvent.pointerMove(window, end);
 		fireEvent.pointerUp(window, end);
+	}
+
+	/**
+	 * Where a window appears to be, taking into account that it's shifted with
+	 * a transform while it's being moved.
+	 */
+	function visiblePosition(name?: string) {
+		const {left, top, transform} = getWindow(name).style;
+		const shift = /^translate3d\((-?[\d.]+)px, (-?[\d.]+)px, 0(px)?\)$/.exec(
+			transform
+		);
+
+		return {
+			left: parseFloat(left) + (shift ? parseFloat(shift[1]) : 0),
+			top: parseFloat(top) + (shift ? parseFloat(shift[2]) : 0)
+		};
 	}
 
 	afterEach(() => document.body.classList.remove('dragging-window'));
@@ -207,6 +223,35 @@ describe('<WindowCard>', () => {
 		});
 	});
 
+	describe('animating between modes', () => {
+		beforeEach(() => jest.useFakeTimers());
+		afterEach(() => jest.useRealTimers());
+
+		it("isn't animating to begin with", () => {
+			renderComponent();
+			expect(getWindow()).not.toHaveClass('animating');
+		});
+
+		it.each([
+			['snapped', 'components.windowCard.snapLeft'],
+			['maximized', 'common.maximize']
+		])('animates briefly when %s', (_, label) => {
+			renderComponent();
+			fireEvent.click(screen.getByLabelText(label));
+			expect(getWindow()).toHaveClass('animating');
+			act(() => {
+				jest.advanceTimersByTime(150);
+			});
+			expect(getWindow()).not.toHaveClass('animating');
+		});
+
+		it('animates when the title bar is double-clicked', () => {
+			renderComponent();
+			fireEvent.doubleClick(getTitleBar());
+			expect(getWindow()).toHaveClass('animating');
+		});
+	});
+
 	describe('the snap right button', () => {
 		it('snaps the window to the right when clicked', () => {
 			renderComponent();
@@ -289,6 +334,18 @@ describe('<WindowCard>', () => {
 		it('returns the window to floating if it was maximized', () => {
 			renderComponent({defaultMode: 'maximized'});
 			fireEvent.doubleClick(getTitleBar());
+			expect(getWindow()).toHaveClass('mode-floating');
+		});
+
+		it('does nothing if the double-click was on something that opts out of dragging', () => {
+			renderComponent({
+				headerDisplayLabel: (
+					<span data-testid="opted-out" data-window-drag="none">
+						mock-tab
+					</span>
+				)
+			});
+			fireEvent.doubleClick(screen.getByTestId('opted-out'));
 			expect(getWindow()).toHaveClass('mode-floating');
 		});
 
@@ -444,11 +501,63 @@ describe('<WindowCard>', () => {
 			renderComponent();
 			startDrag(getTitleBar(), {clientX: 200, clientY: 60});
 			fireEvent.pointerMove(window, {clientX: 210, clientY: 65});
-			expect(getWindow().style).toMatchObject({left: '110px', top: '55px'});
+			expect(visiblePosition()).toEqual({left: 110, top: 55});
 			fireEvent.pointerMove(window, {clientX: 150, clientY: 160});
-			expect(getWindow().style).toMatchObject({left: '50px', top: '150px'});
+			expect(visiblePosition()).toEqual({left: 50, top: 150});
 			fireEvent.pointerUp(window, {clientX: 150, clientY: 160});
 			expect(getWindow().style).toMatchObject({left: '50px', top: '150px'});
+		});
+
+		it('shifts the window with a transform while it moves, instead of laying it out again', () => {
+			renderComponent();
+			startDrag(getTitleBar(), {clientX: 200, clientY: 60});
+			expect(getWindow().style.transform).toBe('');
+			fireEvent.pointerMove(window, {clientX: 210, clientY: 65});
+			expect(getWindow().style).toMatchObject({
+				left: '100px',
+				top: '50px',
+				transform: 'translate3d(10px, 5px, 0)'
+			});
+			fireEvent.pointerMove(window, {clientX: 150, clientY: 160});
+			expect(getWindow().style).toMatchObject({
+				left: '100px',
+				top: '50px',
+				transform: 'translate3d(-50px, 100px, 0)'
+			});
+			fireEvent.pointerUp(window, {clientX: 150, clientY: 160});
+			expect(getWindow().style).toMatchObject({
+				left: '50px',
+				top: '150px',
+				transform: ''
+			});
+		});
+
+		it("doesn't animate into place when the drag ends", () => {
+			renderComponent();
+			fireEvent.click(screen.getByLabelText('components.windowCard.snapLeft'));
+			expect(getWindow()).toHaveClass('animating');
+			startDrag(getTitleBar(), {clientX: 200, clientY: 60});
+			fireEvent.pointerMove(window, {clientX: 210, clientY: 65});
+			expect(getWindow()).not.toHaveClass('animating');
+			fireEvent.pointerUp(window, {clientX: 210, clientY: 65});
+			expect(getWindow()).not.toHaveClass('animating');
+		});
+
+		it("doesn't move the window if the drag starts on something that opts out of it", () => {
+			renderComponent({
+				headerDisplayLabel: (
+					<span data-testid="opted-out" data-window-drag="none">
+						mock-tab
+					</span>
+				)
+			});
+			drag(
+				screen.getByTestId('opted-out'),
+				{clientX: 200, clientY: 60},
+				{clientX: 230, clientY: 80}
+			);
+			expect(getWindow().style).toMatchObject({left: '100px', top: '50px'});
+			expect(document.body).not.toHaveClass('dragging-window');
 		});
 
 		it('stops moving the window once the pointer is released', () => {
@@ -512,11 +621,11 @@ describe('<WindowCard>', () => {
 			expect(getWindow()).not.toHaveClass('mode-left');
 			expect(getWindow().style).toMatchObject({
 				height: '300px',
-				left: '110px',
-				top: '15px',
 				width: '400px'
 			});
+			expect(visiblePosition()).toEqual({left: 110, top: 15});
 			fireEvent.pointerUp(window, {clientX: 310, clientY: 25});
+			expect(getWindow().style).toMatchObject({left: '110px', top: '15px'});
 			expect(
 				screen.getByLabelText('components.windowCard.snapLeft')
 			).toHaveAttribute('aria-pressed', 'false');
@@ -607,8 +716,7 @@ describe('<WindowCard>', () => {
 			renderComponent();
 			startDrag(getTitleBar(), {clientX: 200, clientY: 60});
 			mouseMove(1, 230, 80);
-			expect(getWindow().style.left).toBe('130px');
-			expect(getWindow().style.top).toBe('70px');
+			expect(visiblePosition()).toEqual({left: 130, top: 70});
 			mouseMove(0, 300, 200);
 			expect(getWindow().style.left).toBe('130px');
 			expect(getWindow().style.top).toBe('70px');

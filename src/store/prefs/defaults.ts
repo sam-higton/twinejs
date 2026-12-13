@@ -11,6 +11,7 @@ export const defaults = (): PrefsState => ({
 	firstRunTime: new Date().getTime(),
 	lastUpdateSeen: '',
 	lastUpdateCheckTime: new Date().getTime(),
+	livePreviewTestTools: false,
 	locale: (window.navigator as any).userLanguage ||
 		window.navigator.language ||
 		(window.navigator as any).browserLanguage ||

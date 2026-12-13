@@ -124,6 +124,7 @@ export function fakePrefs(overrides?: Partial<PrefsState>): PrefsState {
 		firstRunTime: new Date().getTime(),
 		lastUpdateSeen: '',
 		lastUpdateCheckTime: new Date().getTime(),
+		livePreviewTestTools: faker.datatype.boolean(),
 		locale: faker.location.countryCode(),
 		passageEditorFontFamily: faker.lorem.words(2),
 		passageEditorFontScale: 0.8 + faker.number.float(0.5),

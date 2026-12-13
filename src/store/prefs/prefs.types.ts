@@ -63,6 +63,11 @@ export interface PrefsState {
 	 */
 	lastUpdateCheckTime: number;
 	/**
+	 * Show a story format's test tools (e.g. Harlowe's debug view) in live
+	 * previews of stories?
+	 */
+	livePreviewTestTools: boolean;
+	/**
 	 * User-set locale code.
 	 */
 	locale: string;

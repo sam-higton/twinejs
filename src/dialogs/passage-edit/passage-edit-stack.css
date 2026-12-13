@@ -1,18 +1,6 @@
-.passage-edit-stack .dialog-card-header .tag-grid {
-	flex-shrink: 0;
-	height: 16px;
-	width: 16px;
-}
+/* See passage-tabs.css for how the tabs and editors in a window are styled. */
 
-.passage-edit-stack .dialog-card-header .visible-whitespace {
-	flex-shrink: 1;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.passage-edit-stack .dialog-card-header .visible-whitespace svg {
-	color: var(--gray);
-	height: 1em;
-	width: 1em;
-	transform: translateY(0.65em);
+.passage-edit-stack .passage-edit-window .passage-edit-contents {
+	flex: 1;
+	min-height: 0;
 }
