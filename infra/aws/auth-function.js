@@ -215,5 +215,12 @@ async function handler(event) {
 		return dataRequest(request);
 	}
 
+	// The distribution has no default root object, because CloudFront would
+	// apply it to the data bucket's root too, and break listing it.
+
+	if (uri === '/') {
+		request.uri = '/index.html';
+	}
+
 	return request;
 }

@@ -195,7 +195,9 @@ Resources:
         HttpVersion: http2and3
         IPV6Enabled: true
         PriceClass: PriceClass_All
-        DefaultRootObject: index.html
+        # There's deliberately no DefaultRootObject. CloudFront applies it to
+        # every origin, which would turn a request to list the data bucket
+        # into one for a file in it. AuthFunction serves index.html at / instead.
         ViewerCertificate:
           AcmCertificateArn: !Ref Certificate
           SslSupportMethod: sni-only

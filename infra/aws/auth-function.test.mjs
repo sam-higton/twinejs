@@ -200,7 +200,7 @@ test('a session cookie lets requests through', async () => {
 	const handler = loadHandler();
 	const cookies = await sessionCookie(handler);
 
-	for (const uri of ['/', '/index.html', '/assets/index-abc.js']) {
+	for (const uri of ['/index.html', '/assets/index-abc.js', '/story-formats/']) {
 		const event = request(uri, {cookies});
 
 		assert.equal(await handler(event), event.request);
@@ -215,6 +215,24 @@ test('a session cookie lets requests through', async () => {
 		(await handler(request('/auth/other', {cookies}))).statusCode,
 		404
 	);
+});
+
+test('the root serves the app, since the distribution has no default page', async () => {
+	const handler = loadHandler();
+	const event = request('/', {cookies: await sessionCookie(handler)});
+
+	assert.equal(await handler(event), event.request);
+	assert.equal(event.request.uri, '/index.html');
+
+	// Listing the data bucket must still reach the bucket's root.
+
+	const list = request('/data/', {
+		cookies: await sessionCookie(handler),
+		querystring: {'list-type': '2'}
+	});
+
+	await handler(list);
+	assert.equal(list.request.uri, '/');
 });
 
 test('a session cookie stops working after 30 days', async () => {

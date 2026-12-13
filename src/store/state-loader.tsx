@@ -12,6 +12,7 @@ export const StateLoader: React.FC = ({children}) => {
 	const [prefsRepaired, setPrefsRepaired] = React.useState(false);
 	const [formatsRepaired, setFormatsRepaired] = React.useState(false);
 	const [storiesRepaired, setStoriesRepaired] = React.useState(false);
+	const [loadError, setLoadError] = React.useState<Error>();
 	const {dispatch: prefsDispatch, prefs: prefsState} = usePrefsContext();
 	const {dispatch: storiesDispatch} = useStoriesContext();
 	const {dispatch: formatsDispatch, formats: formatsState} =
@@ -39,7 +40,14 @@ export const StateLoader: React.FC = ({children}) => {
 			}
 		}
 
-		run();
+		// If loading fails, we can't continue: starting with empty state could
+		// lead to what's stored being overwritten. Remember the error so that we
+		// can throw it while rendering, where an error boundary will catch it and
+		// tell the user, instead of showing the loading curtain forever.
+
+		run().catch(error =>
+			setLoadError(error instanceof Error ? error : new Error(String(error)))
+		);
 		setIniting(true);
 	}, [
 		formatsDispatch,
@@ -85,6 +93,10 @@ export const StateLoader: React.FC = ({children}) => {
 		storiesDispatch,
 		storiesRepaired
 	]);
+
+	if (loadError) {
+		throw loadError;
+	}
 
 	return inited && formatsRepaired && prefsRepaired && storiesRepaired ? (
 		<>{children}</>

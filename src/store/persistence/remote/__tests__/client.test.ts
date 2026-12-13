@@ -283,11 +283,18 @@ describe('remote storage client', () => {
 			]);
 		});
 
-		it.each([[404], [403]])(
-			'resolves to undefined if the response is a %d',
+		it('resolves to undefined if the response is a 404', async () => {
+			fetchMock.mockResolvedValue(fakeResponse({status: 404}));
+			expect(await getObject('prefs.json')).toBeUndefined();
+		});
+
+		it.each([[403], [500]])(
+			'rejects with a RemoteStorageError if the response is a %d',
 			async status => {
 				fetchMock.mockResolvedValue(fakeResponse({status}));
-				expect(await getObject('prefs.json')).toBeUndefined();
+				await expect(getObject('prefs.json')).rejects.toBeInstanceOf(
+					RemoteStorageError
+				);
 			}
 		);
 

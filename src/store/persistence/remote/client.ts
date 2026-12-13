@@ -280,10 +280,11 @@ export async function getObject(
 ): Promise<RemoteObject | undefined> {
 	const response = await request(objectUrl(key));
 
-	// Storage reports a missing object as either of these, depending on how it's
-	// been set up.
+	// Only a 404 means the object doesn't exist. Anything else, like a 403, is a
+	// problem with storage itself, and treating it as a missing object could
+	// lead to what's really there being overwritten.
 
-	if (response.status === 404 || response.status === 403) {
+	if (response.status === 404) {
 		return;
 	}
 
