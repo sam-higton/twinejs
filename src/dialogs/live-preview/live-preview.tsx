@@ -1,9 +1,10 @@
-import {IconRefresh, IconTarget} from '@tabler/icons';
+import {IconRefresh, IconTarget, IconTool} from '@tabler/icons';
 import * as React from 'react';
 import {useTranslation} from 'react-i18next';
 import {WindowCard, WindowLayer} from '../../components/container/window-card';
 import {IconButton} from '../../components/control/icon-button';
 import {ErrorMessage} from '../../components/error';
+import {setPref, usePrefsContext} from '../../store/prefs';
 import {storyWithId, useStoriesContext} from '../../store/stories';
 import {useLivePreview} from '../../store/use-live-preview';
 import {FloatingDialogComponent, useDialogsContext} from '../context';
@@ -19,6 +20,7 @@ export interface LivePreviewDialogProps extends DialogComponentProps {
 const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 	const {onClose, storyId} = props;
 	const {dialogs} = useDialogsContext();
+	const {dispatch: prefsDispatch, prefs} = usePrefsContext();
 	const {stories} = useStoriesContext();
 	const story = storyWithId(stories, storyId);
 	const [followPassage, setFollowPassage] = React.useState(true);
@@ -33,7 +35,8 @@ const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 			dialog.component === PassageEditStack && dialog.props?.storyId === storyId
 	)?.props?.passageIds?.[0];
 	const {error, html} = useLivePreview(story, {
-		startId: followPassage ? editedPassageId : undefined
+		startId: followPassage ? editedPassageId : undefined,
+		testTools: prefs.livePreviewTestTools
 	});
 
 	return (
@@ -56,6 +59,19 @@ const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 							onClick={() => setFollowPassage(value => !value)}
 							selectable
 							selected={followPassage}
+							tooltipPosition="bottom"
+						/>
+						<IconButton
+							icon={<IconTool />}
+							iconOnly
+							label={t('dialogs.livePreview.testTools')}
+							onClick={() =>
+								prefsDispatch(
+									setPref('livePreviewTestTools', !prefs.livePreviewTestTools)
+								)
+							}
+							selectable
+							selected={prefs.livePreviewTestTools}
 							tooltipPosition="bottom"
 						/>
 						<IconButton

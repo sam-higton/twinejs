@@ -18,12 +18,17 @@ export interface PassageEditContentsProps {
 	disabled?: boolean;
 	passageId: string;
 	storyId: string;
+	/**
+	 * Is the editor on screen? An editor can be kept around while it's hidden,
+	 * e.g. because it's in a tab that isn't selected. Defaults to true.
+	 */
+	visible?: boolean;
 }
 
 export const PassageEditContents: React.FC<
 	PassageEditContentsProps
 > = props => {
-	const {disabled, passageId, storyId} = props;
+	const {disabled, passageId, storyId, visible = true} = props;
 	const [storyFormatExtensionsEnabled, setStoryFormatExtensionsEnabled] =
 		React.useState(true);
 	const [editorCrashed, setEditorCrashed] = React.useState(false);
@@ -56,6 +61,28 @@ export const PassageEditContents: React.FC<
 			resetError();
 		}
 	}, [error, resetError, storyFormatExtensionsEnabled]);
+
+	// CodeMirror can't measure itself while it's hidden, so when the editor
+	// comes into view, it needs to be told to take another look. The user has
+	// also just asked to see it, so they'll expect to be able to type in it.
+
+	const wasVisible = React.useRef(visible);
+
+	React.useEffect(() => {
+		if (visible && !wasVisible.current && cmEditor) {
+			cmEditor.refresh();
+
+			// If the user is moving through tabs with the keyboard, leave the focus
+			// on the tabs so that they can keep going. Clicking a tab doesn't
+			// focus it.
+
+			if (document.activeElement?.getAttribute('role') !== 'tab') {
+				cmEditor.focus();
+			}
+		}
+
+		wasVisible.current = visible;
+	}, [cmEditor, visible]);
 
 	const handlePassageTextChange = React.useCallback(
 		(text: string) => {

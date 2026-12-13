@@ -20,6 +20,11 @@ export interface UseLivePreviewOptions {
 	 * doesn't exist in the story, the story's own start passage is used.
 	 */
 	startId?: string;
+	/**
+	 * Ask the story format to show its test tools, the way testing a story
+	 * does? What these are, if anything, is up to the story format.
+	 */
+	testTools?: boolean;
 }
 
 export interface UseLivePreviewResult {
@@ -43,7 +48,7 @@ export interface UseLivePreviewResult {
  */
 export function useLivePreview(
 	story: Story,
-	{delay = 200, startId}: UseLivePreviewOptions = {}
+	{delay = 200, startId, testTools = false}: UseLivePreviewOptions = {}
 ): UseLivePreviewResult {
 	const {dispatch, formats} = useStoryFormatsContext();
 	const [result, setResult] = React.useState<UseLivePreviewResult>({});
@@ -75,6 +80,7 @@ export function useLivePreview(
 						properties.source,
 						getAppInfo(),
 						{
+							formatOptions: testTools ? 'debug' : undefined,
 							startId: story.passages.some(passage => passage.id === startId)
 								? startId
 								: undefined
@@ -101,7 +107,7 @@ export function useLivePreview(
 			cancelled = true;
 			window.clearTimeout(timeout);
 		};
-	}, [delay, dispatch, formats, startId, story]);
+	}, [delay, dispatch, formats, startId, story, testTools]);
 
 	return result;
 }

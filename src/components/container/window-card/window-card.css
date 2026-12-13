@@ -38,18 +38,27 @@ over rules meant for dialogs docked at the side of the page.
 	height: auto;
 	pointer-events: auto;
 	position: absolute;
+	width: auto;
+}
+
+/*
+Snapping and unsnapping is animated. This is only turned on while that's
+happening, so that a window never lags behind the pointer while it's being
+dragged or resized, or slides into place when a drag ends.
+*/
+
+.dialog-card.window-card.animating {
 	transition:
 		height 0.15s,
 		left 0.15s,
 		top 0.15s,
 		width 0.15s;
-	width: auto;
 }
 
-/* Follow the pointer exactly while dragging or resizing. */
+/* A window being moved is shifted with a transform. See <WindowCard>. */
 
 .dialog-card.window-card.dragging {
-	transition: none;
+	will-change: transform;
 }
 
 .dialog-card.window-card.mode-left,

@@ -15,8 +15,30 @@ import {
 	PassageEditContentsProps
 } from '../passage-edit-contents';
 
+// The mock passage text never offers an editor to work with. This adds to it
+// so that it offers this one, when it's set.
+
+let mockEditor: {focus: jest.Mock; refresh: jest.Mock} | undefined;
+
 jest.mock('../passage-toolbar');
-jest.mock('../passage-text');
+jest.mock('../passage-text', () => {
+	const mockReact = jest.requireActual('react');
+	const {PassageText} = jest.requireActual('../__mocks__/passage-text');
+
+	return {
+		PassageText: (props: any) => {
+			const {onEditorChange} = props;
+
+			mockReact.useEffect(() => {
+				if (mockEditor) {
+					onEditorChange(mockEditor);
+				}
+			}, [onEditorChange]);
+
+			return mockReact.createElement(PassageText, props);
+		}
+	};
+});
 jest.mock('../story-format-toolbar');
 
 const TestPassageEditContents: React.FC<
@@ -47,6 +69,10 @@ describe('<PassageEditContents>', () => {
 			</FakeStateProvider>
 		);
 	}
+
+	afterEach(() => {
+		mockEditor = undefined;
+	});
 
 	describe('when the passage exists in state', () => {
 		describe('when no errors have occurred', () => {
@@ -181,6 +207,154 @@ describe('<PassageEditContents>', () => {
 					screen.queryByTestId(`mock-story-format-toolbar-${format.id}`)
 				).not.toBeInTheDocument();
 			});
+		});
+	});
+
+	describe('the visible prop', () => {
+		// The editor is kept around while it's hidden, e.g. in a tab that isn't
+		// selected.
+
+		function renderWithEditor(visible?: boolean, hasEditor = true) {
+			const story = fakeStory(1);
+			const format = fakeLoadedStoryFormat({
+				name: story.storyFormat,
+				version: story.storyFormatVersion
+			});
+			const editor = {focus: jest.fn(), refresh: jest.fn()};
+			const tree = (visible?: boolean) => (
+				<FakeStateProvider stories={[story]} storyFormats={[format]}>
+					<TestPassageEditContents visible={visible} />
+				</FakeStateProvider>
+			);
+
+			if (hasEditor) {
+				mockEditor = editor;
+			}
+
+			const {rerender} = render(tree(visible));
+
+			return {
+				editor,
+				story,
+				setVisible: (visible?: boolean) => rerender(tree(visible))
+			};
+		}
+
+		it("doesn't refresh or focus the editor when first rendered", () => {
+			const {editor} = renderWithEditor();
+
+			expect(editor.refresh).not.toHaveBeenCalled();
+			expect(editor.focus).not.toHaveBeenCalled();
+		});
+
+		it("doesn't refresh or focus the editor when first rendered visible", () => {
+			const {editor} = renderWithEditor(true);
+
+			expect(editor.refresh).not.toHaveBeenCalled();
+			expect(editor.focus).not.toHaveBeenCalled();
+		});
+
+		it("doesn't refresh or focus the editor when first rendered hidden", () => {
+			const {editor} = renderWithEditor(false);
+
+			expect(editor.refresh).not.toHaveBeenCalled();
+			expect(editor.focus).not.toHaveBeenCalled();
+		});
+
+		it('still renders the editor when hidden', () => {
+			const {story} = renderWithEditor(false);
+
+			expect(
+				screen.getByTestId(`mock-passage-text-${story.passages[0].id}`)
+			).toBeInTheDocument();
+		});
+
+		it('refreshes, then focuses, the editor when it goes from hidden to visible', () => {
+			const {editor, setVisible} = renderWithEditor(false);
+
+			setVisible(true);
+			expect(editor.refresh).toHaveBeenCalledTimes(1);
+			expect(editor.focus).toHaveBeenCalledTimes(1);
+			expect(editor.refresh.mock.invocationCallOrder[0]).toBeLessThan(
+				editor.focus.mock.invocationCallOrder[0]
+			);
+		});
+
+		it('does the same when the prop is removed after being false', () => {
+			const {editor, setVisible} = renderWithEditor(false);
+
+			setVisible(undefined);
+			expect(editor.refresh).toHaveBeenCalledTimes(1);
+			expect(editor.focus).toHaveBeenCalledTimes(1);
+		});
+
+		it("refreshes the editor, but leaves the focus alone, if it's on a tab", () => {
+			const tab = document.createElement('div');
+
+			tab.setAttribute('role', 'tab');
+			tab.tabIndex = 0;
+			document.body.appendChild(tab);
+
+			try {
+				const {editor, setVisible} = renderWithEditor(false);
+
+				tab.focus();
+				setVisible(true);
+				expect(editor.refresh).toHaveBeenCalledTimes(1);
+				expect(editor.focus).not.toHaveBeenCalled();
+			} finally {
+				tab.remove();
+			}
+		});
+
+		it("doesn't refresh or focus the editor when it goes from visible to hidden", () => {
+			const {editor, setVisible} = renderWithEditor(true);
+
+			setVisible(false);
+			expect(editor.refresh).not.toHaveBeenCalled();
+			expect(editor.focus).not.toHaveBeenCalled();
+		});
+
+		it("doesn't refresh or focus the editor when rendered again without the prop changing", () => {
+			const {editor, setVisible} = renderWithEditor(true);
+
+			setVisible(true);
+			expect(editor.refresh).not.toHaveBeenCalled();
+			expect(editor.focus).not.toHaveBeenCalled();
+			setVisible(false);
+			setVisible(false);
+			expect(editor.refresh).not.toHaveBeenCalled();
+			expect(editor.focus).not.toHaveBeenCalled();
+		});
+
+		it("only refreshes and focuses the editor once when it's shown, even if rendered again", () => {
+			const {editor, setVisible} = renderWithEditor(false);
+
+			setVisible(true);
+			setVisible(true);
+			expect(editor.refresh).toHaveBeenCalledTimes(1);
+			expect(editor.focus).toHaveBeenCalledTimes(1);
+		});
+
+		it('refreshes and focuses the editor every time it goes from hidden to visible', () => {
+			const {editor, setVisible} = renderWithEditor(true);
+
+			setVisible(false);
+			setVisible(true);
+			setVisible(false);
+			setVisible(true);
+			expect(editor.refresh).toHaveBeenCalledTimes(2);
+			expect(editor.focus).toHaveBeenCalledTimes(2);
+		});
+
+		it("doesn't throw an error if there is no editor when it goes from hidden to visible", () => {
+			const {editor, setVisible, story} = renderWithEditor(false, false);
+
+			expect(() => setVisible(true)).not.toThrow();
+			expect(editor.refresh).not.toHaveBeenCalled();
+			expect(
+				screen.getByTestId(`mock-passage-text-${story.passages[0].id}`)
+			).toBeInTheDocument();
 		});
 	});
 

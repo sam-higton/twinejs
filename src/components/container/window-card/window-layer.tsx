@@ -3,6 +3,7 @@ import * as React from 'react';
 import './window-card.css';
 
 export interface WindowLayerProps {
+	children?: React.ReactNode;
 	className?: string;
 }
 
@@ -11,7 +12,12 @@ export interface WindowLayerProps {
  * space that windows inside it can be moved around and snapped in. The layer
  * itself doesn't block interaction with what's underneath it.
  */
-export const WindowLayer: React.FC<WindowLayerProps> = ({
-	children,
-	className
-}) => <div className={classNames('window-layer', className)}>{children}</div>;
+export const WindowLayer = React.forwardRef<HTMLDivElement, WindowLayerProps>(
+	({children, className}, ref) => (
+		<div className={classNames('window-layer', className)} ref={ref}>
+			{children}
+		</div>
+	)
+);
+
+WindowLayer.displayName = 'WindowLayer';

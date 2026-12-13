@@ -213,9 +213,11 @@
 			"followPassage": "Start at Passage Being Edited",
 			"frameTitle": "Preview of “{{storyName}}”",
 			"restart": "Restart",
+			"testTools": "Show Test Tools",
 			"title": "Live Preview: {{storyName}}"
 		},
 		"passageEdit": {
+			"closeTab": "Close “{{passageName}}”",
 			"editorCrashed": "Something went wrong with this editor. Try closing it and editing this passage again.",
 			"passageTextEditorLabel": "Passage Text",
 			"passageTextPlaceholder": "Enter the body text of your passage here. To link to another passage, put two square brackets around its name, [[like this]].",
@@ -224,7 +226,8 @@
 			"sizeLarge": "Large",
 			"sizeSmall": "Small",
 			"sizeTall": "Tall",
-			"sizeWide": "Wide"
+			"sizeWide": "Wide",
+			"tabs": "Passages Being Edited"
 		},
 		"passageTags": {
 			"noTags": "No tags have been added to passages in this story.",

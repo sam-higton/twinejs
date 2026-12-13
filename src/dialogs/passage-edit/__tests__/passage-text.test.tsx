@@ -2,6 +2,7 @@ import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
 import {useStoriesContext} from '../../../store/stories';
+import {useCodeMirrorVariableHints} from '../../../store/use-codemirror-variable-hints';
 import {useFormatCodeMirrorMode} from '../../../store/use-format-codemirror-mode';
 import {
 	fakeLoadedStoryFormat,
@@ -14,6 +15,7 @@ import {
 import {PassageText, PassageTextProps} from '../passage-text';
 
 jest.mock('../../../store/use-codemirror-passage-hints');
+jest.mock('../../../store/use-codemirror-variable-hints');
 jest.mock('../../../store/use-format-codemirror-mode');
 jest.mock('../../../components/control/code-area/code-area');
 
@@ -173,6 +175,45 @@ describe('<PassageText>', () => {
 		);
 
 		expect(options.prefixTrigger).not.toBeUndefined();
+	});
+
+	describe('autocompletion of story variables', () => {
+		const useCodeMirrorVariableHintsMock =
+			useCodeMirrorVariableHints as jest.Mock;
+
+		beforeEach(() => useCodeMirrorVariableHintsMock.mockClear());
+
+		it.each([['Harlowe'], ['harlowe'], ['SugarCube']])(
+			'is set up for a story using %s',
+			name => {
+				const story = fakeStory(1);
+
+				renderComponent(
+					{storyFormat: fakeLoadedStoryFormat({name})},
+					{stories: [story]}
+				);
+				expect(useCodeMirrorVariableHintsMock).toHaveBeenLastCalledWith(
+					story,
+					story.passages[0],
+					undefined,
+					true
+				);
+			}
+		);
+
+		it.each([['Chapbook'], ['Snowman'], ['Harlowe Extended']])(
+			"is turned off for a story using %s, where a $ doesn't start a variable",
+			name => {
+				renderComponent({storyFormat: fakeLoadedStoryFormat({name})});
+				expect(
+					useCodeMirrorVariableHintsMock.mock.calls.length
+				).toBeGreaterThan(0);
+
+				for (const call of useCodeMirrorVariableHintsMock.mock.calls) {
+					expect(call[3]).toBe(false);
+				}
+			}
+		);
 	});
 
 	it('uses the passage editor font preferences', () => {

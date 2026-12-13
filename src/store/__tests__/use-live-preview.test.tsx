@@ -20,7 +20,8 @@ interface HookProps {
 }
 
 describe('useLivePreview', () => {
-	const fetchStoryFormatPropertiesMock = fetchStoryFormatProperties as jest.Mock;
+	const fetchStoryFormatPropertiesMock =
+		fetchStoryFormatProperties as jest.Mock;
 	let format: StoryFormat;
 	let story: Story;
 
@@ -105,6 +106,32 @@ describe('useLivePreview', () => {
 
 		await advance(0);
 		expect(result.current.html).toContain('startnode="3"');
+	});
+
+	it("doesn't ask the story format for its test tools by default", async () => {
+		const {result} = renderPreviewHook({story});
+
+		await advance(0);
+		expect(result.current.html).toContain('options=""');
+	});
+
+	it('asks the story format for its test tools if the testTools option is true', async () => {
+		const {result} = renderPreviewHook({story, options: {testTools: true}});
+
+		await advance(0);
+		expect(result.current.html).toContain('options="debug"');
+	});
+
+	it('republishes when the testTools option changes', async () => {
+		const {rerender, result} = renderPreviewHook({story});
+
+		await advance(0);
+		rerender({story, options: {testTools: true}});
+		await advance(200);
+		expect(result.current.html).toContain('options="debug"');
+		rerender({story, options: {testTools: false}});
+		await advance(200);
+		expect(result.current.html).toContain('options=""');
 	});
 
 	it("falls back to the story's start passage if the startId option isn't a passage in the story", async () => {
