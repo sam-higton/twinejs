@@ -1,6 +1,11 @@
 import {fireEvent, render, screen} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
+import {
+	DialogsContext,
+	DialogsContextProps,
+	LivePreviewDialog
+} from '../../dialogs';
 import {storyFileName} from '../../electron/shared';
 import {Story} from '../../store/stories';
 import {usePublishing} from '../../store/use-publishing';
@@ -19,8 +24,17 @@ describe('<BuildActions>', () => {
 	const usePublishingMock = usePublishing as jest.Mock;
 	const useStoryLaunchMock = useStoryLaunch as jest.Mock;
 
-	function renderComponent(props?: Partial<BuildActionsProps>) {
-		return render(<BuildActions story={fakeStory()} {...props} />);
+	function renderComponent(
+		props?: Partial<BuildActionsProps>,
+		dialogsContext?: Partial<DialogsContextProps>
+	) {
+		return render(
+			<DialogsContext.Provider
+				value={{dialogs: [], dispatch: jest.fn(), ...dialogsContext}}
+			>
+				<BuildActions story={fakeStory()} {...props} />
+			</DialogsContext.Provider>
+		);
 	}
 
 	describe('when not given a story prop', () => {
@@ -35,6 +49,11 @@ describe('<BuildActions>', () => {
 
 		it('disables the play button', () =>
 			expect(screen.getByText('routeActions.build.play')).toBeDisabled());
+
+		it('disables the live preview button', () =>
+			expect(
+				screen.getByText('routeActions.build.livePreview')
+			).toBeDisabled());
 
 		it('disables the proof button', () =>
 			expect(screen.getByText('routeActions.build.proof')).toBeDisabled());
@@ -122,6 +141,93 @@ describe('<BuildActions>', () => {
 			expect(saveTweeMock.mock.calls).toEqual([
 				[storyToTwee(story), storyFileName(story, '.twee')]
 			]);
+		});
+	});
+
+	describe('the live preview button', () => {
+		let story: Story;
+
+		function fakeLivePreviewDialog(storyId: string) {
+			return {
+				collapsed: false,
+				component: LivePreviewDialog,
+				highlighted: false,
+				maximized: false,
+				props: {storyId}
+			};
+		}
+
+		beforeEach(() => {
+			usePublishingMock.mockReturnValue({});
+			useStoryLaunchMock.mockReturnValue({});
+			story = fakeStory();
+		});
+
+		describe('when a live preview of the story is not open', () => {
+			it('is not pressed', () => {
+				renderComponent({story});
+				expect(
+					screen.getByRole('button', {name: 'routeActions.build.livePreview'})
+				).toHaveAttribute('aria-pressed', 'false');
+			});
+
+			it('is not pressed if a live preview of another story is open', () => {
+				renderComponent(
+					{story},
+					{dialogs: [fakeLivePreviewDialog('other-story-id')]}
+				);
+				expect(
+					screen.getByRole('button', {name: 'routeActions.build.livePreview'})
+				).toHaveAttribute('aria-pressed', 'false');
+			});
+
+			it('opens a live preview of the story when clicked', () => {
+				const dispatch = jest.fn();
+
+				renderComponent({story}, {dispatch});
+				expect(dispatch).not.toHaveBeenCalled();
+				fireEvent.click(screen.getByText('routeActions.build.livePreview'));
+				expect(dispatch.mock.calls).toEqual([
+					[
+						{
+							type: 'addDialog',
+							component: LivePreviewDialog,
+							props: {storyId: story.id}
+						}
+					]
+				]);
+			});
+		});
+
+		describe('when a live preview of the story is open', () => {
+			let dispatch: jest.Mock;
+
+			beforeEach(() => {
+				dispatch = jest.fn();
+				renderComponent(
+					{story},
+					{
+						dispatch,
+						dialogs: [
+							fakeLivePreviewDialog('other-story-id'),
+							fakeLivePreviewDialog(story.id)
+						]
+					}
+				);
+			});
+
+			it('is pressed', () =>
+				expect(
+					screen.getByRole('button', {name: 'routeActions.build.livePreview'})
+				).toHaveAttribute('aria-pressed', 'true'));
+
+			it('closes the live preview when clicked', () => {
+				expect(dispatch).not.toHaveBeenCalled();
+				fireEvent.click(screen.getByText('routeActions.build.livePreview'));
+				expect(dispatch.mock.calls).toEqual([
+					[{type: 'removeDialog', index: 1}]
+				]);
+			});
 		});
 	});
 

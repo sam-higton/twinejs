@@ -1,0 +1,28 @@
+.live-preview-window .live-preview-frames {
+	/*
+	Stories usually assume a light page, so don't let the app theme show
+	through while one loads.
+	*/
+	background: white;
+	flex: 1;
+	position: relative;
+}
+
+.live-preview-window .live-preview-frames iframe {
+	border: none;
+	height: 100%;
+	left: 0;
+	position: absolute;
+	top: 0;
+	width: 100%;
+}
+
+/* A frame that's still loading is behind the one it will replace. */
+
+.live-preview-window .live-preview-frames iframe.loading {
+	visibility: hidden;
+}
+
+.live-preview-window .error-message {
+	margin: var(--grid-size);
+}
