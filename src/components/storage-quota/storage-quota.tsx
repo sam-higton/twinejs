@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {useTranslation} from 'react-i18next';
 import {isElectronRenderer} from '../../util/is-electron';
+import {isRemoteStorage} from '../../util/storage-mode';
 import './storage-quota.css';
 
 export interface StorageQuotaProps {
@@ -19,7 +20,11 @@ export const StorageQuota: React.FC<StorageQuotaProps> = props => {
 
 	const {t} = useTranslation();
 
-	const hide = isElectronRenderer() || !navigator.storage?.estimate;
+	// This measures the browser's own storage, which is only relevant when
+	// that's where stories are kept.
+
+	const hide =
+		isElectronRenderer() || isRemoteStorage() || !navigator.storage?.estimate;
 
 	// When the watch prop changes, start calculating space.
 

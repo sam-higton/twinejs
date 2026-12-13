@@ -1,0 +1,35 @@
+@import '../../styles/colors.css';
+@import '../../styles/metrics.css';
+
+.save-indicator {
+	align-items: center;
+	display: inline-flex;
+}
+
+.save-indicator .save-indicator-status {
+	align-items: center;
+	color: var(--dark-gray);
+	display: inline-flex;
+	gap: var(--control-inner-padding);
+	padding: 0 var(--grid-size);
+	white-space: nowrap;
+}
+
+.save-indicator .save-indicator-status svg {
+	height: 20px;
+	width: 20px;
+}
+
+.save-indicator .card-button-card {
+	max-width: 400px;
+}
+
+.save-indicator .card-button-card p {
+	margin-top: 0;
+}
+
+/* Keep every state on one line, so that the top bar never changes height. */
+
+.save-indicator button {
+	white-space: nowrap;
+}

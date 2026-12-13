@@ -1,5 +1,9 @@
 import react from '@vitejs/plugin-react';
 import browserslistToEsbuild from 'browserslist-to-esbuild';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs/promises';
+import type {IncomingMessage, ServerResponse} from 'node:http';
+import path from 'node:path';
 import {defineConfig, type Plugin} from 'vite';
 import checker from 'vite-plugin-checker';
 import {nodePolyfills} from 'vite-plugin-node-polyfills';
@@ -50,51 +54,402 @@ function defineInDevServer(defines: Record<string, string>): Plugin {
 	};
 }
 
-export default defineConfig({
-	base: './',
-	build: {
-		outDir: 'dist/web',
-		target: browserslistToEsbuild(['>0.2%', 'not dead', 'not op_mini all'])
-	},
-	define: appDefines,
-	plugins: [
-		defineInDevServer(appDefines),
-		checker({
-			eslint: {lintCommand: 'eslint src'},
-			overlay: {
-				initialIsOpen: false
-			},
-			typescript: true
-		}),
-		nodePolyfills(
-			// We only need a `global` injected, for CodeMirror.
-			{include: [], globals: {global: true}}
-		),
-		react(),
-		VitePWA({
-			manifest: {
-				icons: [
-					{
-						src: './icons/pwa.png',
-						sizes: '1024x1024',
-						type: 'image/png'
-					},
-					{
-						src: './icons/pwa-maskable.png',
-						purpose: 'maskable',
-						sizes: '1024x1024',
-						type: 'image/png'
-					}
-				]
-			},
-			registerType: 'autoUpdate',
-			includeAssets: ['locales/**', 'pwa/**', 'story-formats/**'],
-			workbox: {
-				globPatterns: ['**/*.{js,css,html,svg,woff,woff2}']
-			}
-		})
-	],
-	server: {
-		open: true
+/**
+ * Stands in for online storage when running the dev server in hosted mode
+ * (`npm run start:hosted`), so that it can be used without any real hosting.
+ * It behaves like the real thing as far as the app is concerned: see
+ * src/store/persistence/remote/client.ts for what that is.
+ *
+ * Files are kept in `.hosted-dev-data` at the top level of the project.
+ * Signing in is faked: signing out in the app makes requests for data fail
+ * until the Sign In button on a placeholder `/login.html` is used.
+ */
+function hostedDevStorage(): Plugin {
+	const dataDir = path.resolve(process.cwd(), '.hosted-dev-data');
+	const signedOutFlag = path.join(dataDir, '.signed-out');
+
+	// Keys are turned into file paths one segment at a time. Anything that
+	// could mean something to the file system is escaped, so a key can never
+	// refer to a file outside the data directory. That includes a leading dot,
+	// so `..` can't be a file name and nothing we store is a hidden file.
+
+	const fileNameForSegment = (segment: string) =>
+		segment
+			.replace(
+				// eslint-disable-next-line no-control-regex
+				/[%/\\:\x00-\x1f]/g,
+				char => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')
+			)
+			.replace(/^\./, '%2e');
+
+	function filePathForKey(key: string) {
+		const segments = key.split('/');
+
+		if (key === '' || segments.some(segment => segment === '')) {
+			return;
+		}
+
+		const result = path.join(dataDir, ...segments.map(fileNameForSegment));
+
+		if (!result.startsWith(dataDir + path.sep)) {
+			return;
+		}
+
+		return result;
 	}
+
+	const etagFor = (contents: Buffer) =>
+		`"${createHash('md5').update(contents).digest('hex')}"`;
+
+	const escapeXml = (value: string) =>
+		value
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;');
+
+	async function exists(filePath: string) {
+		try {
+			await fs.access(filePath);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	async function listKeys(dir = dataDir, prefix = ''): Promise<string[]> {
+		let entries;
+
+		try {
+			entries = await fs.readdir(dir, {withFileTypes: true});
+		} catch {
+			return [];
+		}
+
+		const result: string[] = [];
+
+		for (const entry of entries) {
+			// Skip our own bookkeeping, and things like .DS_Store. Nothing we
+			// store for a key starts with a dot.
+
+			if (entry.name.startsWith('.')) {
+				continue;
+			}
+
+			let name: string;
+
+			try {
+				name = decodeURIComponent(entry.name);
+			} catch {
+				// Not a file name we would have made.
+
+				continue;
+			}
+
+			const key = prefix + name;
+
+			if (entry.isDirectory()) {
+				result.push(...(await listKeys(path.join(dir, entry.name), key + '/')));
+			} else {
+				result.push(key);
+			}
+		}
+
+		return result;
+	}
+
+	function readBody(req: IncomingMessage) {
+		return new Promise<Buffer>((resolve, reject) => {
+			const chunks: Buffer[] = [];
+
+			req.on('data', chunk => chunks.push(chunk));
+			req.on('end', () => resolve(Buffer.concat(chunks)));
+			req.on('error', reject);
+		});
+	}
+
+	function send(
+		res: ServerResponse,
+		status: number,
+		body = '',
+		headers: Record<string, string> = {}
+	) {
+		res.writeHead(status, {'Cache-Control': 'no-store', ...headers});
+		res.end(body);
+	}
+
+	const sendError = (res: ServerResponse, status: number, code: string) =>
+		send(
+			res,
+			status,
+			`<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>${code}</Code></Error>`,
+			{'Content-Type': 'application/xml'}
+		);
+
+	async function handleList(url: URL, res: ServerResponse) {
+		const prefix = url.searchParams.get('prefix') ?? '';
+		const encode =
+			url.searchParams.get('encoding-type') === 'url'
+				? (key: string) => key.split('/').map(encodeURIComponent).join('/')
+				: (key: string) => key;
+		const keys = (await listKeys())
+			.filter(key => key.startsWith(prefix))
+			.sort();
+		let contents = '';
+
+		for (const key of keys) {
+			const filePath = filePathForKey(key);
+
+			if (!filePath) {
+				continue;
+			}
+
+			const [body, stats] = await Promise.all([
+				fs.readFile(filePath),
+				fs.stat(filePath)
+			]);
+
+			contents +=
+				`<Contents><Key>${escapeXml(encode(key))}</Key>` +
+				`<LastModified>${stats.mtime.toISOString()}</LastModified>` +
+				`<ETag>${escapeXml(etagFor(body))}</ETag>` +
+				`<Size>${body.length}</Size></Contents>`;
+		}
+
+		send(
+			res,
+			200,
+			'<?xml version="1.0" encoding="UTF-8"?>\n' +
+				'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' +
+				`<Prefix>${escapeXml(encode(prefix))}</Prefix>` +
+				`<KeyCount>${keys.length}</KeyCount><IsTruncated>false</IsTruncated>` +
+				contents +
+				'</ListBucketResult>',
+			{'Content-Type': 'application/xml'}
+		);
+	}
+
+	async function handleObject(
+		req: IncomingMessage,
+		res: ServerResponse,
+		key: string
+	) {
+		const filePath = filePathForKey(key);
+
+		if (!filePath) {
+			return sendError(res, 400, 'InvalidArgument');
+		}
+
+		switch (req.method) {
+			case 'GET':
+			case 'HEAD': {
+				if (!(await exists(filePath))) {
+					return sendError(res, 404, 'NoSuchKey');
+				}
+
+				const [body, stats] = await Promise.all([
+					fs.readFile(filePath),
+					fs.stat(filePath)
+				]);
+
+				res.writeHead(200, {
+					'Cache-Control': 'no-store',
+					'Content-Length': body.length,
+					'Content-Type': 'application/octet-stream',
+					ETag: etagFor(body),
+					'Last-Modified': stats.mtime.toUTCString()
+				});
+				res.end(req.method === 'HEAD' ? undefined : body);
+				return;
+			}
+
+			case 'PUT': {
+				const body = await readBody(req);
+				const hash = req.headers['x-amz-content-sha256'];
+
+				if (typeof hash !== 'string') {
+					return sendError(res, 400, 'MissingContentSHA256');
+				}
+
+				if (hash !== createHash('sha256').update(body).digest('hex')) {
+					return sendError(res, 400, 'XAmzContentSHA256Mismatch');
+				}
+
+				const current = (await exists(filePath))
+					? etagFor(await fs.readFile(filePath))
+					: undefined;
+				const ifMatch = req.headers['if-match'];
+				const ifNoneMatch = req.headers['if-none-match'];
+
+				if (ifMatch !== undefined) {
+					if (current === undefined) {
+						return sendError(res, 404, 'NoSuchKey');
+					}
+
+					if (ifMatch !== current) {
+						return sendError(res, 412, 'PreconditionFailed');
+					}
+				}
+
+				if (ifNoneMatch === '*' && current !== undefined) {
+					return sendError(res, 412, 'PreconditionFailed');
+				}
+
+				await fs.mkdir(path.dirname(filePath), {recursive: true});
+				await fs.writeFile(filePath, body);
+				return send(res, 200, '', {ETag: etagFor(body)});
+			}
+
+			case 'DELETE':
+				await fs.rm(filePath, {force: true});
+				return send(res, 204);
+
+			default:
+				return sendError(res, 405, 'MethodNotAllowed');
+		}
+	}
+
+	return {
+		name: 'twine:hosted-dev-storage',
+		apply: 'serve',
+		configureServer(server) {
+			server.middlewares.use(async (req, res, next) => {
+				const url = new URL(req.url ?? '/', 'http://localhost');
+				const {pathname} = url;
+
+				try {
+					if (pathname === '/auth/logout') {
+						await fs.mkdir(dataDir, {recursive: true});
+						await fs.writeFile(signedOutFlag, '');
+						return send(res, 204);
+					}
+
+					if (pathname === '/auth/login') {
+						await fs.rm(signedOutFlag, {force: true});
+						return send(res, 204);
+					}
+
+					if (pathname === '/login.html') {
+						return send(
+							res,
+							200,
+							'<!doctype html><meta charset="utf-8"><title>Sign In</title>' +
+								'<p>This is the dev server standing in for the sign in page.</p>' +
+								'<button id="sign-in">Sign In</button>' +
+								'<script>document.getElementById("sign-in").addEventListener("click", ' +
+								'async () => { await fetch("/auth/login"); location.replace("/"); });</script>',
+							{'Content-Type': 'text/html; charset=utf-8'}
+						);
+					}
+
+					if (pathname !== '/data' && !pathname.startsWith('/data/')) {
+						return next();
+					}
+
+					if (await exists(signedOutFlag)) {
+						return send(res, 401, '{"error":"signed out"}', {
+							'Content-Type': 'application/json'
+						});
+					}
+
+					// The path stays percent-encoded here, so a slash that's part of
+					// a key segment can't be confused with one that separates them.
+
+					const encodedKey = pathname.substring('/data/'.length);
+
+					if (encodedKey === '') {
+						if (req.method !== 'GET') {
+							return sendError(res, 405, 'MethodNotAllowed');
+						}
+
+						return await handleList(url, res);
+					}
+
+					let key: string;
+
+					try {
+						key = encodedKey.split('/').map(decodeURIComponent).join('/');
+					} catch {
+						return sendError(res, 400, 'InvalidURI');
+					}
+
+					// A decoded segment that contains a slash would change which
+					// object this is. The app never asks for one.
+
+					if (key.split('/').length !== encodedKey.split('/').length) {
+						return sendError(res, 400, 'InvalidURI');
+					}
+
+					return await handleObject(req, res, key);
+				} catch (error) {
+					send(res, 500, String(error));
+				}
+			});
+		}
+	};
+}
+
+export default defineConfig(({mode}) => {
+	// In hosted mode, the app is built to be served from a web site that keeps
+	// everything in online storage behind a sign in, instead of in the
+	// browser. See `build:web:hosted` and `start:hosted` in package.json.
+
+	const hosted = mode === 'hosted';
+	const defines = {
+		...appDefines,
+		'process.env.VITE_STORAGE': JSON.stringify(hosted ? 'remote' : 'local')
+	};
+
+	return {
+		base: './',
+		build: {
+			outDir: 'dist/web',
+			target: browserslistToEsbuild(['>0.2%', 'not dead', 'not op_mini all'])
+		},
+		define: defines,
+		plugins: [
+			defineInDevServer(defines),
+			...(hosted ? [hostedDevStorage()] : []),
+			checker({
+				eslint: {lintCommand: 'eslint src'},
+				overlay: {
+					initialIsOpen: false
+				},
+				typescript: true
+			}),
+			nodePolyfills(
+				// We only need a `global` injected, for CodeMirror.
+				{include: [], globals: {global: true}}
+			),
+			react(),
+			VitePWA({
+				// An offline copy of the app is no use when its data is online, and
+				// would get in the way of signing in.
+				disable: hosted,
+				manifest: {
+					icons: [
+						{
+							src: './icons/pwa.png',
+							sizes: '1024x1024',
+							type: 'image/png'
+						},
+						{
+							src: './icons/pwa-maskable.png',
+							purpose: 'maskable',
+							sizes: '1024x1024',
+							type: 'image/png'
+						}
+					]
+				},
+				registerType: 'autoUpdate',
+				includeAssets: ['locales/**', 'pwa/**', 'story-formats/**'],
+				workbox: {
+					globPatterns: ['**/*.{js,css,html,svg,woff,woff2}']
+				}
+			})
+		],
+		server: {
+			open: true
+		}
+	};
 });

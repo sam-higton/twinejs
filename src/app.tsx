@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {GlobalErrorBoundary} from './components/error';
+import {RemoteStorageGuard} from './components/remote-storage';
 import {LoadingCurtain} from './components/loading-curtain/loading-curtain';
 import {LocaleSwitcher} from './store/locale-switcher';
 import {PrefsContextProvider} from './store/prefs';
@@ -20,6 +21,7 @@ export const App: React.FC = () => (
 				<StoriesContextProvider>
 					<StateLoader>
 						<TweeSync />
+						<RemoteStorageGuard />
 						<React.Suspense fallback={<LoadingCurtain />}>
 							<Routes />
 						</React.Suspense>

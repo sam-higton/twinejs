@@ -2,14 +2,18 @@ import {cleanup, render, screen} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
 import {isElectronRenderer} from '../../../util/is-electron';
+import {isRemoteStorage} from '../../../util/storage-mode';
 import {StorageQuota, StorageQuotaProps} from '../storage-quota';
 
 jest.mock('../../../util/is-electron');
+jest.mock('../../../util/storage-mode');
 
 describe('<StorageQuota>', () => {
 	const isElectronRendererMock = isElectronRenderer as jest.Mock;
+	const isRemoteStorageMock = isRemoteStorage as jest.Mock;
 
 	beforeEach(() => {
+		isRemoteStorageMock.mockReturnValue(false);
 		(window.navigator as any).storage = {
 			estimate: jest.fn(() => ({
 				quota: 100,
@@ -30,6 +34,14 @@ describe('<StorageQuota>', () => {
 		isElectronRendererMock.mockReturnValue(true);
 		renderComponent();
 		expect(document.body.textContent).toBe('');
+	});
+
+	it('does not display if stories are kept in online storage', () => {
+		isElectronRendererMock.mockReturnValue(false);
+		isRemoteStorageMock.mockReturnValue(true);
+		renderComponent();
+		expect(document.body.textContent).toBe('');
+		expect((window.navigator as any).storage.estimate).not.toHaveBeenCalled();
 	});
 
 	it('does not display if navigator.storage or navigator.storage.estimate is not available', async () => {
