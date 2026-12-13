@@ -7,6 +7,7 @@ import {Routes} from './routes';
 import {StoriesContextProvider} from './store/stories';
 import {StoryFormatsContextProvider} from './store/story-formats';
 import {StateLoader} from './store/state-loader';
+import {TweeSync} from './store/twee-sync';
 import {ThemeSetter} from './store/theme-setter';
 import './styles/typography.css';
 
@@ -18,6 +19,7 @@ export const App: React.FC = () => (
 			<StoryFormatsContextProvider>
 				<StoriesContextProvider>
 					<StateLoader>
+						<TweeSync />
 						<React.Suspense fallback={<LoadingCurtain />}>
 							<Routes />
 						</React.Suspense>

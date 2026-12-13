@@ -12,6 +12,7 @@ import {
 import {loadStoryFormats} from './story-formats';
 import {loadPrefs} from './prefs';
 import {openHtmlWithScratchFile} from './scratch-file';
+import {deleteStoryTwee, renameStoryTwee, saveStoryTwee} from './twee-file';
 import {Story} from '../../store/stories/stories.types';
 
 export function initIpc() {
@@ -29,6 +30,57 @@ export function initIpc() {
 			(event: any, story: Story, storyHtml: string) => Promise<void>
 		>
 	> = {};
+
+	// Changes to Twee copies of stories are done strictly one at a time, in the
+	// order they were asked for, so that (for example) a save that follows a
+	// rename always lands in the renamed file. The renderer process is
+	// responsible for not asking too often.
+	//
+	// These files are a convenience, so a problem with them shouldn't get in
+	// the way of work. We tell the user once, then stay quiet.
+
+	let tweeTasks: Promise<void> = Promise.resolve();
+	let tweeErrorShown = false;
+
+	function queueTweeTask(task: () => Promise<unknown>) {
+		tweeTasks = tweeTasks
+			.then(async () => {
+				await task();
+			})
+			.catch(error => {
+				console.warn(`Error while updating a Twee file: ${error}`);
+
+				if (!tweeErrorShown) {
+					tweeErrorShown = true;
+					dialog.showErrorBox(
+						i18n.t('electron.errors.tweeSave'),
+						(error as Error).message
+					);
+				}
+			});
+	}
+
+	ipcMain.on('delete-story-twee', (event, story) =>
+		queueTweeTask(() => deleteStoryTwee(story))
+	);
+
+	ipcMain.on('rename-story-twee', (event, oldStory, newStory) =>
+		queueTweeTask(() => renameStoryTwee(oldStory, newStory))
+	);
+
+	ipcMain.on('save-story-twee', (event, story, twee) =>
+		queueTweeTask(async () => {
+			if (typeof twee !== 'string') {
+				throw new Error('Asked to save non-string as story Twee');
+			}
+
+			if (twee.trim() === '') {
+				throw new Error('Asked to save empty string as story Twee');
+			}
+
+			await saveStoryTwee(story, twee);
+		})
+	);
 
 	ipcMain.on('delete-story', async (event, story) => {
 		try {
@@ -158,5 +210,7 @@ export function initIpc() {
 		} else {
 			console.log('No pending story saves to flush');
 		}
+
+		await tweeTasks;
 	});
 }

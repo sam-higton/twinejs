@@ -113,6 +113,12 @@ export interface PrefsState {
 	 */
 	storyTagColors: Record<string, Color>;
 	/**
+	 * Keep a Twee copy of every story up to date as it's edited? This only has
+	 * an effect in the desktop app, because a browser can't save files on its
+	 * own.
+	 */
+	tweeSync: boolean;
+	/**
 	 * Use CodeMirror for text editing?
 	 */
 	useCodeMirror: boolean;

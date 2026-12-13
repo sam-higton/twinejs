@@ -6,9 +6,16 @@ import {
 	FakeStateProviderProps,
 	PrefInspector
 } from '../../test-util';
+import {isElectronRenderer} from '../../util/is-electron';
 import {AppPrefsDialog} from '../app-prefs';
 
+jest.mock('../../util/is-electron');
+
 describe('<AppPrefsDialog>', () => {
+	const isElectronRendererMock = isElectronRenderer as jest.Mock;
+
+	beforeEach(() => isElectronRendererMock.mockReturnValue(false));
+
 	function renderComponent(context?: FakeStateProviderProps['prefs']) {
 		return render(
 			<FakeStateProvider prefs={context}>
@@ -28,6 +35,7 @@ describe('<AppPrefsDialog>', () => {
 				<PrefInspector name="passageEditorFontFamily" />
 				<PrefInspector name="passageEditorFontScale" />
 				<PrefInspector name="passageTagDisplay" />
+				<PrefInspector name="tweeSync" />
 				<PrefInspector name="useCodeMirror" />
 			</FakeStateProvider>
 		);
@@ -274,6 +282,56 @@ describe('<AppPrefsDialog>', () => {
 		expect(
 			screen.getByTestId('pref-inspector-useCodeMirror')
 		).toHaveTextContent('false');
+	});
+
+	describe('in an Electron context', () => {
+		beforeEach(() => isElectronRendererMock.mockReturnValue(true));
+
+		it('displays the Twee sync preference', () => {
+			renderComponent({tweeSync: true});
+			expect(
+				screen.getByRole('checkbox', {name: 'dialogs.appPrefs.tweeSync'})
+			).toBeChecked();
+			cleanup();
+			renderComponent({tweeSync: false});
+			expect(
+				screen.getByRole('checkbox', {name: 'dialogs.appPrefs.tweeSync'})
+			).not.toBeChecked();
+		});
+
+		it('changes the Twee sync preference when the checkbox is clicked', () => {
+			renderComponent({tweeSync: false});
+			expect(screen.getByTestId('pref-inspector-tweeSync')).toHaveTextContent(
+				'false'
+			);
+			fireEvent.click(
+				screen.getByRole('checkbox', {name: 'dialogs.appPrefs.tweeSync'})
+			);
+			expect(screen.getByTestId('pref-inspector-tweeSync')).toHaveTextContent(
+				'true'
+			);
+			fireEvent.click(
+				screen.getByRole('checkbox', {name: 'dialogs.appPrefs.tweeSync'})
+			);
+			expect(screen.getByTestId('pref-inspector-tweeSync')).toHaveTextContent(
+				'false'
+			);
+		});
+
+		it('is accessible', async () => {
+			const {container} = renderComponent();
+
+			expect(await axe(container)).toHaveNoViolations();
+		});
+	});
+
+	describe('in a browser context', () => {
+		it("doesn't display the Twee sync preference", () => {
+			renderComponent({tweeSync: true});
+			expect(
+				screen.queryByRole('checkbox', {name: 'dialogs.appPrefs.tweeSync'})
+			).not.toBeInTheDocument();
+		});
 	});
 
 	it('is accessible', async () => {

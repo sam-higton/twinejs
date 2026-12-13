@@ -37,5 +37,17 @@ contextBridge.exposeInMainWorld('twineElectron', {
 	},
 	saveStoryHtml(story: Story, data: string) {
 		ipcRenderer.send('save-story-html', story, data);
+	},
+	deleteStoryTwee(story: Pick<Story, 'id' | 'name'>) {
+		ipcRenderer.send('delete-story-twee', story);
+	},
+	renameStoryTwee(
+		oldStory: Pick<Story, 'id' | 'name'>,
+		newStory: Pick<Story, 'id' | 'name'>
+	) {
+		ipcRenderer.send('rename-story-twee', oldStory, newStory);
+	},
+	saveStoryTwee(story: Pick<Story, 'id' | 'name'>, twee: string) {
+		ipcRenderer.send('save-story-twee', story, twee);
 	}
 });
