@@ -1,7 +1,12 @@
 import {createStory} from '../create-story';
 import {fakeStory} from '../../../../test-util';
+import {isRemoteStorage} from '../../../../util/storage-mode';
+
+jest.mock('../../../../util/storage-mode');
 
 describe('Story reducer createStory action handler', () => {
+	beforeEach(() => (isRemoteStorage as jest.Mock).mockReturnValue(false));
+
 	it('adds a story to state', () => {
 		const story = fakeStory();
 
@@ -79,5 +84,55 @@ describe('Story reducer createStory action handler', () => {
 		result[0].passages.forEach(passage =>
 			expect(passage.story).toBe(result[0].id)
 		);
+	});
+
+	describe('when stories are kept in online storage', () => {
+		beforeEach(() => {
+			(isRemoteStorage as jest.Mock).mockReturnValue(true);
+			jest.spyOn(console, 'warn').mockReturnValue();
+		});
+
+		it("uses the story's IFID in lowercase as its ID if no ID is specified", () => {
+			const [story] = createStory([], {
+				ifid: 'D674C58C-DEFA-4F70-B7A2-27742230C0FC',
+				name: 'mock-name',
+				passages: [{name: 'mock-passage'} as any]
+			});
+
+			expect(story.id).toBe('d674c58c-defa-4f70-b7a2-27742230c0fc');
+			expect(story.passages[0].story).toBe(story.id);
+		});
+
+		it('does the same with an IFID it has assigned', () => {
+			const [story] = createStory([], {name: 'mock-name'});
+
+			expect(story.ifid).toEqual(expect.any(String));
+			expect(story.id).toBe(story.ifid.toLowerCase());
+		});
+
+		it('keeps an ID that is specified', () => {
+			const [story] = createStory([], {
+				id: 'mock-id',
+				ifid: 'D674C58C-DEFA-4F70-B7A2-27742230C0FC',
+				name: 'mock-name'
+			});
+
+			expect(story.id).toBe('mock-id');
+		});
+
+		it('assigns a different ID if another story already has the one it would use', () => {
+			const existing = fakeStory();
+
+			existing.id = 'd674c58c-defa-4f70-b7a2-27742230c0fc';
+
+			const result = createStory([existing], {
+				ifid: 'D674C58C-DEFA-4F70-B7A2-27742230C0FC',
+				name: 'mock-name'
+			});
+
+			expect(result.length).toBe(2);
+			expect(result[1].id).toEqual(expect.any(String));
+			expect(result[1].id).not.toBe(existing.id);
+		});
 	});
 });

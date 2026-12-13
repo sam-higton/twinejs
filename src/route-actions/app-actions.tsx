@@ -1,4 +1,10 @@
-import {IconAward, IconBug, IconFileCode, IconSettings} from '@tabler/icons';
+import {
+	IconAward,
+	IconBug,
+	IconFileCode,
+	IconLogout,
+	IconSettings
+} from '@tabler/icons';
 import * as React from 'react';
 import {useTranslation} from 'react-i18next';
 import {useHistory} from 'react-router-dom';
@@ -6,6 +12,8 @@ import {ButtonBar} from '../components/container/button-bar';
 import {IconButton} from '../components/control/icon-button';
 import {AboutTwineDialog, AppPrefsDialog, useDialogsContext} from '../dialogs';
 import {StoryFormatsDialog} from '../dialogs/story-formats/story-formats';
+import {signOut} from '../store/persistence/remote/session';
+import {isRemoteStorage} from '../util/storage-mode';
 
 export const AppActions: React.FC = () => {
 	const {dispatch} = useDialogsContext();
@@ -39,6 +47,17 @@ export const AppActions: React.FC = () => {
 				label={t('routeActions.app.reportBug')}
 				onClick={() => window.open('https://twinery.org/2bugs', '_blank')}
 			/>
+			{isRemoteStorage() && (
+				<IconButton
+					icon={<IconLogout />}
+					label={t('routeActions.app.signOut')}
+					onClick={() =>
+						signOut(() =>
+							window.confirm(t('routeActions.app.signOutUnsaved'))
+						).catch(() => window.alert(t('routeActions.app.signOutFailed')))
+					}
+				/>
+			)}
 		</ButtonBar>
 	);
 };

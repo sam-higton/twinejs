@@ -1,11 +1,17 @@
 import {fireEvent, render, screen} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
+import {isRemoteStorage} from '../../../util/storage-mode';
 import {RouteToolbar, RouteToolbarProps} from '../route-toolbar';
 
 jest.mock('../back-button');
+jest.mock('../../../util/storage-mode');
 
 describe('<RouteToolbar>', () => {
+	const isRemoteStorageMock = isRemoteStorage as jest.Mock;
+
+	beforeEach(() => isRemoteStorageMock.mockReturnValue(false));
+
 	function renderComponent(props?: Partial<RouteToolbarProps>) {
 		return render(
 			<RouteToolbar
@@ -50,6 +56,19 @@ describe('<RouteToolbar>', () => {
 	it('displays pinned controls', () => {
 		renderComponent({pinnedControls: <div data-testid="pinned-control" />});
 		expect(screen.getByTestId('pinned-control')).toBeInTheDocument();
+	});
+
+	it("doesn't display whether changes are saved by default", () => {
+		renderComponent();
+		expect(screen.queryByRole('status')).not.toBeInTheDocument();
+	});
+
+	it('displays whether changes are saved when the app keeps its data in online storage', () => {
+		isRemoteStorageMock.mockReturnValue(true);
+		renderComponent();
+		expect(screen.getByRole('status')).toHaveTextContent(
+			'components.saveIndicator.saved'
+		);
 	});
 
 	it('is accessible', async () => {

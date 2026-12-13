@@ -1,11 +1,17 @@
 import {duplicateStory} from '../duplicate-story';
 import {Story} from '../../stories.types';
 import {fakeStory} from '../../../../test-util';
+import {isRemoteStorage} from '../../../../util/storage-mode';
+
+jest.mock('../../../../util/storage-mode');
 
 describe('duplicateStory action creator', () => {
 	let story: Story;
 
-	beforeEach(() => (story = fakeStory()));
+	beforeEach(() => {
+		(isRemoteStorage as jest.Mock).mockReturnValue(false);
+		story = fakeStory();
+	});
 
 	it('returns a createStory action matching all non-unique properties of the story', () =>
 		expect(duplicateStory(story, [story])).toEqual({
@@ -79,9 +85,32 @@ describe('duplicateStory action creator', () => {
 
 		const startPassageName = story.passages[2].name;
 		const result = duplicateStory(story, [story]);
-		const duplicatedStartPassage = result.props.passages?.find(({name}) => name === startPassageName);
+		const duplicatedStartPassage = result.props.passages?.find(
+			({name}) => name === startPassageName
+		);
 
 		expect(duplicatedStartPassage).not.toBeUndefined();
 		expect(result.props.startPassage).toBe(duplicatedStartPassage!.id);
+	});
+
+	describe('when stories are kept in online storage', () => {
+		beforeEach(() => (isRemoteStorage as jest.Mock).mockReturnValue(true));
+
+		it("uses the duplicate's new IFID in lowercase as its ID", () => {
+			const {props} = duplicateStory(story, [story]);
+
+			expect(props.ifid).not.toBe(story.ifid);
+			expect(props.id).toBe(props.ifid?.toLowerCase());
+			expect(props.id).not.toBe(story.id);
+		});
+
+		it('links passages to the new ID', () => {
+			const {props} = duplicateStory(story, [story]);
+
+			expect(props.passages?.length).toBe(story.passages.length);
+			expect(props.passages?.every(passage => passage.story === props.id)).toBe(
+				true
+			);
+		});
 	});
 });

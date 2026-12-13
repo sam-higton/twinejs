@@ -114,6 +114,16 @@
 			"learnMore": "Learn More",
 			"message": "The browser you are using will delete all stories after seven days of not visiting this web site."
 		},
+		"saveIndicator": {
+			"conflict": "Changed Elsewhere",
+			"conflictDetail": "“{{name}}” couldn't be saved because it's been changed somewhere else since you opened it here. Which version do you want to keep?",
+			"failed": "Not Saved. Retry",
+			"keepMine": "Keep Mine",
+			"loadTheirs": "Load Their Version",
+			"saved": "Saved",
+			"saving": "Saving…",
+			"signedOut": "Sign In Again"
+		},
 		"storageQuota": {
 			"freeSpace": "{{percent}}% space available"
 		},
@@ -424,6 +434,9 @@
 			"aboutApp": "About Twine",
 			"preferences": "Preferences",
 			"reportBug": "Report a Bug",
+			"signOut": "Sign Out",
+			"signOutFailed": "You couldn't be signed out. Check your internet connection and try again.",
+			"signOutUnsaved": "Some changes couldn't be saved, and will be lost if you sign out. Sign out anyway?",
 			"storyFormats": "Story Formats"
 		},
 		"build": {

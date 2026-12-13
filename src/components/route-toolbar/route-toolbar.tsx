@@ -3,6 +3,7 @@ import * as React from 'react';
 import {useTranslation} from 'react-i18next';
 import {Tab, TabList, TabPanel, Tabs} from 'react-tabs';
 import {IconButton} from '../control/icon-button';
+import {SaveIndicator} from '../remote-storage';
 import {BackButton} from './back-button';
 import './route-toolbar.css';
 
@@ -29,6 +30,7 @@ export const RouteToolbar: React.FC<RouteToolbarProps> = props => {
 						))}
 					</TabList>
 					<div className="route-toolbar-pinned-controls">
+						<SaveIndicator />
 						{pinnedControls}
 						<IconButton
 							icon={<IconHelp />}

@@ -149,7 +149,7 @@ describe('<StateLoader>', () => {
 							name: defaultFormat.name,
 							version: defaultFormat.version
 						}
-				  }
+					}
 		}));
 		(useStoryFormatsContext as jest.Mock).mockImplementation(() => ({
 			dispatch(action: StoryFormatsAction) {
@@ -168,6 +168,50 @@ describe('<StateLoader>', () => {
 				defaultFormat: repairedDefaultFormat
 			}
 		]);
+	});
+
+	it("throws an error while rendering if state can't be loaded, instead of loading forever", async () => {
+		const errorSpy = jest.spyOn(console, 'error').mockReturnValue();
+		const error = new Error('mock-load-error');
+
+		(usePersistence as jest.Mock).mockReturnValue({
+			prefs: {load: async () => ({mockPrefsState: true})},
+			stories: {load: async () => Promise.reject(error)},
+			storyFormats: {load: async () => ({mockStoryFormatsState: true})}
+		});
+
+		class Boundary extends React.Component<
+			React.PropsWithChildren<unknown>,
+			{message?: string}
+		> {
+			state: {message?: string} = {};
+
+			static getDerivedStateFromError(caught: Error) {
+				return {message: caught.message};
+			}
+
+			render() {
+				return this.state.message ? (
+					<div data-testid="caught">{this.state.message}</div>
+				) : (
+					this.props.children
+				);
+			}
+		}
+
+		render(
+			<Boundary>
+				<StateLoader>
+					<div data-testid="mock-child" />
+				</StateLoader>
+			</Boundary>
+		);
+		expect(await screen.findByTestId('caught')).toHaveTextContent(
+			'mock-load-error'
+		);
+		expect(screen.queryByTestId('mock-child')).not.toBeInTheDocument();
+		expect(storiesDispatchMock).not.toHaveBeenCalled();
+		errorSpy.mockRestore();
 	});
 
 	it('renders children once loaded', async () => {

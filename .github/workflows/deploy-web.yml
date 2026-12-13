@@ -1,0 +1,51 @@
+name: Deploy web app
+
+# Builds the hosted version of the web app and uploads it to AWS whenever the
+# develop branch changes. See infra/aws/README.md for the one-time setup.
+#
+# This only runs in a repository that has been set up for it: without the
+# AWS_DEPLOY_ROLE_ARN variable, the job is skipped.
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  # Needed to sign in to AWS as this repository, with no stored keys.
+  id-token: write
+  contents: read
+
+concurrency:
+  # Deploys happen one at a time, in order, and are never cut off part-way.
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          cache: npm
+          node-version: 22
+      - name: Install
+        run: npm ci
+      - name: Check sign-in function
+        run: node --test infra/aws/auth-function.test.mjs
+      - name: Build
+        run: npm run build:web:hosted
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      - name: Publish
+        env:
+          TWINE_DISTRIBUTION_ID: ${{ vars.TWINE_DISTRIBUTION_ID }}
+          TWINE_SITE_BUCKET: ${{ vars.TWINE_SITE_BUCKET }}
+        run: infra/aws/publish-site.sh
