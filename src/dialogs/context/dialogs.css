@@ -34,6 +34,15 @@
 	pointer-events: auto;
 }
 
+/*
+Dialogs and windows can overlap, and whichever was most recently used is in
+front. See useWindowStacking().
+*/
+
+.dialogs .dialog-card:not(.window-card) {
+	position: relative;
+}
+
 .dialogs .dialog-card.collapsed,
 .dialogs .dialog-card.fixed-size {
 	flex: 0;

@@ -1,0 +1,158 @@
+@import '../../../styles/animations.css';
+@import '../../../styles/metrics.css';
+
+/*
+A layer fills its offset parent and lets clicks through to whatever's
+underneath, except where a window is.
+*/
+
+.window-layer {
+	bottom: 0;
+	left: 0;
+	pointer-events: none;
+	position: absolute;
+	right: 0;
+	top: 0;
+}
+
+/*
+A layer must never have a z-index of its own. If it did, its windows would be
+layered as a group, and couldn't be raised above or below windows in other
+layers. This is !important because story format editor extensions add their
+own CSS to the page, and at least one (Harlowe 3) sets a z-index on everything
+inside .dialogs.
+*/
+
+.window-layer {
+	z-index: auto !important;
+}
+
+/*
+These selectors are doubled up with .dialog-card so that they take precedence
+over rules meant for dialogs docked at the side of the page.
+*/
+
+.dialog-card.window-card {
+	animation: pop-in 0.2s;
+	flex: none;
+	height: auto;
+	pointer-events: auto;
+	position: absolute;
+	transition:
+		height 0.15s,
+		left 0.15s,
+		top 0.15s,
+		width 0.15s;
+	width: auto;
+}
+
+/* Follow the pointer exactly while dragging or resizing. */
+
+.dialog-card.window-card.dragging {
+	transition: none;
+}
+
+.dialog-card.window-card.mode-left,
+.dialog-card.window-card.mode-right {
+	height: 100%;
+	left: 0;
+	top: 0;
+	width: calc(50% - var(--grid-size) / 2);
+}
+
+.dialog-card.window-card.mode-right {
+	left: calc(50% + var(--grid-size) / 2);
+}
+
+.dialog-card.window-card.mode-maximized {
+	height: 100%;
+	left: 0;
+	top: 0;
+	width: 100%;
+}
+
+/* The title bar is the drag handle. */
+
+.window-card h2 {
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+
+.window-card.dragging h2 {
+	cursor: grabbing;
+}
+
+.window-card h2 .dialog-card-header {
+	overflow: hidden;
+}
+
+.window-card h2 .dialog-card-header-controls {
+	display: flex;
+}
+
+.window-card h2 button {
+	cursor: default;
+}
+
+/* Resize handles sit over the window's edges, slightly outside it. */
+
+.window-card-resize-handle {
+	position: absolute;
+	touch-action: none;
+	z-index: 1;
+}
+
+.window-card-resize-handle.edge-e,
+.window-card-resize-handle.edge-w {
+	bottom: 12px;
+	cursor: ew-resize;
+	top: var(--control-height);
+	width: 8px;
+}
+
+.window-card-resize-handle.edge-e {
+	right: -4px;
+}
+
+.window-card-resize-handle.edge-w {
+	left: -4px;
+}
+
+.window-card-resize-handle.edge-s {
+	bottom: -4px;
+	cursor: ns-resize;
+	height: 8px;
+	left: 12px;
+	right: 12px;
+}
+
+.window-card-resize-handle.edge-se,
+.window-card-resize-handle.edge-sw {
+	bottom: -4px;
+	height: 16px;
+	width: 16px;
+}
+
+.window-card-resize-handle.edge-se {
+	cursor: nwse-resize;
+	right: -4px;
+}
+
+.window-card-resize-handle.edge-sw {
+	cursor: nesw-resize;
+	left: -4px;
+}
+
+/*
+While the pointer is down on a window's title bar or one of its edges, keep it
+from selecting text or being swallowed by embedded frames it passes over.
+*/
+
+body.dragging-window {
+	user-select: none;
+}
+
+body.dragging-window iframe {
+	pointer-events: none;
+}

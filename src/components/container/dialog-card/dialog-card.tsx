@@ -13,6 +13,7 @@ import {IconButton} from '../../control/icon-button';
 import './dialog-card.css';
 import useErrorBoundary from 'use-error-boundary';
 import {ErrorMessage} from '../../error';
+import {useWindowStacking} from '../window-card/use-window-stacking';
 
 export interface DialogCardProps {
 	className?: string;
@@ -46,6 +47,7 @@ export const DialogCard: React.FC<DialogCardProps> = props => {
 		onClose
 	} = props;
 	const {didCatch, ErrorBoundary, error} = useErrorBoundary();
+	const {raise, zIndex} = useWindowStacking();
 	const {t} = useTranslation();
 
 	React.useEffect(() => {
@@ -53,6 +55,15 @@ export const DialogCard: React.FC<DialogCardProps> = props => {
 			console.error(error);
 		}
 	}, [error]);
+
+	// Being highlighted means the user asked for this dialog again, so make sure
+	// it's not hidden behind a window.
+
+	React.useEffect(() => {
+		if (highlighted) {
+			raise();
+		}
+	}, [highlighted, raise]);
 
 	React.useEffect(() => {
 		if (highlighted) {
@@ -81,6 +92,8 @@ export const DialogCard: React.FC<DialogCardProps> = props => {
 			role="dialog"
 			className={calcdClassName}
 			onKeyDown={handleKeyDown}
+			onPointerDownCapture={raise}
+			style={{zIndex}}
 		>
 			<Card floating>
 				<h2>

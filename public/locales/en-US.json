@@ -149,6 +149,10 @@
 		},
 		"tagEditor": {
 			"alreadyExists": "A tag with this name already exists."
+		},
+		"windowCard": {
+			"snapLeft": "Snap to Left",
+			"snapRight": "Snap to Right"
 		}
 	},
 	"dialogs": {
@@ -192,7 +196,14 @@
 			"themeSystem": "System",
 			"theme": "Theme",
 			"title": "Preferences",
-			"useEnhancedEditors": "Use Enhanced Editors"
+			"useEnhancedEditors": "Use Enhanced Editors",
+			"tweeSync": "Keep a Twee Copy of Each Story Up to Date"
+		},
+		"livePreview": {
+			"followPassage": "Start at Passage Being Edited",
+			"frameTitle": "Preview of “{{storyName}}”",
+			"restart": "Restart",
+			"title": "Live Preview: {{storyName}}"
 		},
 		"passageEdit": {
 			"editorCrashed": "Something went wrong with this editor. Try closing it and editing this passage again.",
@@ -301,7 +312,8 @@
 			},
 			"storyDelete": "Something went wrong while deleting a story.",
 			"storyRename": "Something went wrong while renaming a story.",
-			"storySave": "Something went wrong while saving a story."
+			"storySave": "Something went wrong while saving a story.",
+			"tweeSave": "Something went wrong while saving a Twee copy of a story. Twine will keep trying, but won't show this message again until it's relaunched."
 		},
 		"menuBar": {
 			"checkForUpdates": "Check for Updates...",
@@ -310,6 +322,7 @@
 			"setStoryLibraryFolder": "Set Story Library Folder...",
 			"showDevTools": "Show Debug Console",
 			"showStoryLibrary": "Show Story Library",
+			"showTweeFolder": "Show Twee Folder",
 			"speech": "Speech",
 			"troubleshooting": "Troubleshooting",
 			"twineHelp": "Twine Help",
@@ -321,6 +334,7 @@
 		},
 		"scratchDirectoryName": "Scratch",
 		"storiesDirectoryName": "Stories",
+		"tweeDirectoryName": "Twee",
 		"updateCheck": {
 			"download": "Download",
 			"error": "Something went wrong while checking for an updated version of Twine.",
@@ -414,6 +428,7 @@
 		},
 		"build": {
 			"exportAsTwee": "Export As Twee",
+			"livePreview": "Live Preview",
 			"play": "Play",
 			"proof": "Proof",
 			"publishToFile": "Publish to File",
