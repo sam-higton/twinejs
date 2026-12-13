@@ -15,6 +15,16 @@ Parameters:
   GitHubRepository:
     Type: String
     Description: The owner/name of the GitHub repository allowed to deploy the app.
+  GitHubOwnerId:
+    Type: String
+    AllowedPattern: '[0-9]+'
+    Description: >-
+      The numeric ID of the repository's owner, as shown by
+      https://api.github.com/repos/<owner>/<name> under owner.id.
+  GitHubRepositoryId:
+    Type: String
+    AllowedPattern: '[0-9]+'
+    Description: The numeric ID of the repository, shown as id at the same address.
   GitHubBranch:
     Type: String
     Default: develop
@@ -362,10 +372,19 @@ Resources:
                 - !Ref GitHubOidcProvider
                 - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
             Action: sts:AssumeRoleWithWebIdentity
+            # GitHub identifies a workflow run as owner@id/name@id, where the
+            # IDs never change even if the owner or repository is renamed and
+            # the old name is taken by someone else. The second form is what
+            # it sent before it added the IDs.
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubRepository}:ref:refs/heads/${GitHubBranch}'
+                token.actions.githubusercontent.com:sub:
+                  - !Sub
+                    - 'repo:${Owner}@${GitHubOwnerId}/${Name}@${GitHubRepositoryId}:ref:refs/heads/${GitHubBranch}'
+                    - Owner: !Select [0, !Split ['/', !Ref GitHubRepository]]
+                      Name: !Select [1, !Split ['/', !Ref GitHubRepository]]
+                  - !Sub 'repo:${GitHubRepository}:ref:refs/heads/${GitHubBranch}'
       Policies:
         - PolicyName: deploy-site
           PolicyDocument:
