@@ -1,6 +1,7 @@
 import {fireEvent, render} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
+import {previewStorageMessageType} from '../../../util/preview';
 import {
 	LivePreviewFrames,
 	LivePreviewFramesProps
@@ -141,6 +142,124 @@ describe('<LivePreviewFrames>', () => {
 
 			fireEvent.load(newFrame);
 			expect(frames()).toEqual([newFrame]);
+		});
+	});
+
+	describe('when the story changes what it has in storage', () => {
+		const storage = {localStorage: {a: '1'}, sessionStorage: {b: '2'}};
+
+		// Dispatches a message as though a window had posted it to ours.
+
+		function post(source: Window | null, data: unknown = message(storage)) {
+			const event = new MessageEvent('message', {data});
+
+			Object.defineProperty(event, 'source', {value: source});
+			fireEvent(window, event);
+		}
+
+		function message(value: unknown) {
+			return {type: previewStorageMessageType, storage: JSON.stringify(value)};
+		}
+
+		it('calls the onStorageChange prop with the storage', () => {
+			const onStorageChange = jest.fn();
+			const {frames} = renderComponent({onStorageChange});
+
+			post(frames()[0].contentWindow);
+			expect(onStorageChange.mock.calls).toEqual([[storage]]);
+		});
+
+		it('listens to a frame that is still loading', () => {
+			const onStorageChange = jest.fn();
+			const {frames} = renderComponent({onStorageChange});
+
+			expect(frames()[0]).toHaveClass('loading');
+			post(frames()[0].contentWindow);
+			expect(onStorageChange).toHaveBeenCalledTimes(1);
+		});
+
+		it('only listens to the newest frame while one is replacing another', () => {
+			const onStorageChange = jest.fn();
+			const {frames, rerenderWith} = renderComponent({onStorageChange});
+
+			fireEvent.load(frames()[0]);
+			rerenderWith({html: '<p>changed</p>', onStorageChange});
+			expect(frames().length).toBe(2);
+			post(frames()[0].contentWindow);
+			expect(onStorageChange).not.toHaveBeenCalled();
+			post(frames()[1].contentWindow);
+			expect(onStorageChange).toHaveBeenCalledTimes(1);
+		});
+
+		it('ignores messages from other windows', () => {
+			const onStorageChange = jest.fn();
+
+			renderComponent({onStorageChange});
+
+			const other = document.createElement('iframe');
+
+			document.body.appendChild(other);
+
+			try {
+				post(other.contentWindow);
+				post(window);
+				post(null);
+			} finally {
+				other.remove();
+			}
+
+			expect(onStorageChange).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a message about something else', {type: 'other'}],
+			['a string', 'twine-preview-storage'],
+			['nothing', null],
+			[
+				'storage that is not usable',
+				{type: previewStorageMessageType, storage: '{bad'}
+			]
+		])('ignores %s from the frame', (_, data) => {
+			const onStorageChange = jest.fn();
+			const {frames} = renderComponent({onStorageChange});
+
+			post(frames()[0].contentWindow, data);
+			expect(onStorageChange).not.toHaveBeenCalled();
+		});
+
+		it('calls the most recent onStorageChange prop', () => {
+			const first = jest.fn();
+			const second = jest.fn();
+			const {frames, rerenderWith} = renderComponent({onStorageChange: first});
+
+			rerenderWith({onStorageChange: second});
+			post(frames()[0].contentWindow);
+			expect(first).not.toHaveBeenCalled();
+			expect(second).toHaveBeenCalledTimes(1);
+		});
+
+		it("doesn't reload the preview", () => {
+			const {frames} = renderComponent({onStorageChange: jest.fn()});
+			const frame = frames()[0];
+
+			post(frame.contentWindow);
+			expect(frames()).toEqual([frame]);
+		});
+
+		it("doesn't throw an error if the onStorageChange prop isn't set", () => {
+			const {frames} = renderComponent();
+
+			expect(() => post(frames()[0].contentWindow)).not.toThrow();
+		});
+
+		it('stops listening when unmounted', () => {
+			const onStorageChange = jest.fn();
+			const {frames, unmount} = renderComponent({onStorageChange});
+			const source = frames()[0].contentWindow;
+
+			unmount();
+			post(source);
+			expect(onStorageChange).not.toHaveBeenCalled();
 		});
 	});
 

@@ -1636,6 +1636,83 @@ describe('<PassageEditStack>', () => {
 			});
 		});
 
+		describe('the grip at the start of a window title bar', () => {
+			const startLeft = window.innerWidth - 300;
+
+			function renderWindow() {
+				const story = fakeStoryWithIds('a', 'b', 'c');
+
+				return renderInDialogs(
+					story,
+					{
+						activeGroupId: 0,
+						groups: [group(0, 'a', 'b', 'c')],
+						passageIds: ['a', 'b', 'c']
+					},
+					{prefs: {dialogWidth: 300}}
+				);
+			}
+
+			function getGrip(passageId: string) {
+				return getWindow(passageId).querySelector<HTMLElement>(
+					'.passage-edit-window-grip'
+				)!;
+			}
+
+			it('is in every window, before its tabs', () => {
+				const story = fakeStoryWithIds('a', 'b', 'c');
+
+				renderInDialogs(story, {
+					activeGroupId: 0,
+					groups: [group(0, 'a', 'b'), group(1, 'c')],
+					passageIds: ['a', 'b', 'c']
+				});
+
+				for (const id of ['a', 'c']) {
+					const grip = getGrip(id);
+
+					expect(grip).toBeInTheDocument();
+					expect(grip).toHaveAttribute(
+						'title',
+						'dialogs.passageEdit.moveWindow'
+					);
+					expect(
+						grip.compareDocumentPosition(getTabContainer(id)) &
+							Node.DOCUMENT_POSITION_FOLLOWING
+					).toBeTruthy();
+				}
+			});
+
+			it('moves the whole window when dragged, even if the window has several tabs', () => {
+				const {layout} = renderWindow();
+				const before = layout();
+
+				expect(getWindow('a').style.left).toBe(`${startLeft}px`);
+				press(getGrip('a'), startLeft + 10, 20);
+				fireEvent.pointerMove(window, {clientX: startLeft - 90, clientY: 120});
+				expect(getWindow('a').style.transform).toBe(
+					'translate3d(-100px, 100px, 0)'
+				);
+				fireEvent.pointerUp(window, {clientX: startLeft - 90, clientY: 120});
+				expect(getWindow('a').style).toMatchObject({
+					left: `${startLeft - 100}px`,
+					top: '100px',
+					transform: ''
+				});
+				expect(tabsIn(getWindow('a')).length).toBe(3);
+				expect(layout().groups).toEqual(before.groups);
+			});
+
+			it("doesn't drag a tab", () => {
+				renderWindow();
+				press(getGrip('a'), startLeft + 10, 20);
+				fireEvent.pointerMove(window, {clientX: 100, clientY: 300});
+				expect(queryGhost()).not.toBeInTheDocument();
+				expect(document.body).not.toHaveClass('dragging-tab');
+				expect(findTabDropTargetMock).not.toHaveBeenCalled();
+			});
+		});
+
 		describe('from a window where it is the only tab', () => {
 			// The first window is at the right side of a 300 pixel wide space at
 			// the top right of the page, and the second is offset from it by 40

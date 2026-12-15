@@ -10,6 +10,45 @@
 	padding-left: 0;
 }
 
+/*
+A handle at the start of the title bar that always moves the window, however
+many tabs there are.
+*/
+
+.passage-edit-window-grip {
+	align-items: center;
+	align-self: stretch;
+	color: var(--gray);
+	cursor: grab;
+	display: flex;
+	flex-shrink: 0;
+	justify-content: center;
+	width: 22px;
+}
+
+.passage-edit-window-grip:hover {
+	background: var(--light-gray-translucent);
+	color: inherit;
+}
+
+.window-card.dragging .passage-edit-window-grip {
+	cursor: grabbing;
+}
+
+.passage-edit-window-grip svg {
+	height: 16px;
+	width: 16px;
+}
+
+/* The grip stands in for the padding the first tab would otherwise have. */
+
+.passage-edit-window-grip
+	+ .passage-tabs
+	.passage-tab:first-child
+	.passage-tab-label {
+	padding-left: var(--control-inner-padding);
+}
+
 .passage-tabs {
 	align-items: stretch;
 	align-self: stretch;

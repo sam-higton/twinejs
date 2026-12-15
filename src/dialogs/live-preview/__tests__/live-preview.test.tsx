@@ -5,6 +5,7 @@ import {Story} from '../../../store/stories';
 import {useLivePreview} from '../../../store/use-live-preview';
 import {PrefsState, usePrefsContext} from '../../../store/prefs';
 import {fakePrefs, FakeStateProvider, fakeStory} from '../../../test-util';
+import {PreviewStorage} from '../../../util/preview';
 import {DialogsContext, isFloatingDialog} from '../../context';
 import {Dialog} from '../../dialogs.types';
 import {PassageEditStack} from '../../passage-edit';
@@ -34,29 +35,36 @@ describe('<LivePreviewDialog>', () => {
 		prefs: Partial<PrefsState> = {}
 	) {
 		const onClose = jest.fn();
+		const tree = (currentDialogs: Dialog[]) => (
+			<FakeStateProvider
+				prefs={fakePrefs({livePreviewTestTools: false, ...prefs})}
+				stories={stories}
+			>
+				<PrefInspector />
+				<DialogsContext.Provider
+					value={{dialogs: currentDialogs, dispatch: jest.fn()}}
+				>
+					<LivePreviewDialog
+						collapsed={false}
+						onChangeCollapsed={jest.fn()}
+						onChangeHighlighted={jest.fn()}
+						onChangeMaximized={jest.fn()}
+						onChangeProps={jest.fn()}
+						onClose={onClose}
+						storyId={story.id}
+						{...props}
+					/>
+				</DialogsContext.Provider>
+			</FakeStateProvider>
+		);
+		const result = render(tree(dialogs));
 
 		return {
+			...result,
 			onClose,
-			...render(
-				<FakeStateProvider
-					prefs={fakePrefs({livePreviewTestTools: false, ...prefs})}
-					stories={stories}
-				>
-					<PrefInspector />
-					<DialogsContext.Provider value={{dialogs, dispatch: jest.fn()}}>
-						<LivePreviewDialog
-							collapsed={false}
-							onChangeCollapsed={jest.fn()}
-							onChangeHighlighted={jest.fn()}
-							onChangeMaximized={jest.fn()}
-							onChangeProps={jest.fn()}
-							onClose={onClose}
-							storyId={story.id}
-							{...props}
-						/>
-					</DialogsContext.Provider>
-				</FakeStateProvider>
-			)
+			// Renders again, optionally with different dialogs open.
+			rerenderWith: (newDialogs: Dialog[] = dialogs) =>
+				result.rerender(tree(newDialogs))
 		};
 	}
 
@@ -231,6 +239,320 @@ describe('<LivePreviewDialog>', () => {
 			renderComponent({}, [fakeEditStack(story.id, [story.passages[2].id])]);
 			fireEvent.click(getButton());
 			expect(lastPreviewOptions().startId).toBe(story.passages[2].id);
+		});
+	});
+
+	describe('what the story keeps in browser storage', () => {
+		// HTML that the storage can be added to, as useLivePreview() returns.
+
+		const htmlFor = (body: string) =>
+			`<html><head><script data-twine-preview></script></head>${body}</html>`;
+		const session = (storage: PreviewStorage) =>
+			JSON.parse(storage.sessionStorage['Saved Session']);
+
+		function getFrames() {
+			return screen.getByTestId('mock-live-preview-frames');
+		}
+
+		// The storage that the preview is being told to start with, if any.
+
+		function storageGiven(): PreviewStorage | undefined {
+			const match = /window\.twinePreviewStorage=(.*?);<\/script>/s.exec(
+				getFrames().dataset.html!
+			);
+
+			return match ? JSON.parse(match[1]) : undefined;
+		}
+
+		// Simulates the story in the preview changing what it's stored.
+
+		function storeInPreview(storage: PreviewStorage) {
+			fireEvent(
+				getFrames(),
+				new CustomEvent('mock-storage-change', {detail: storage})
+			);
+		}
+
+		// Simulates the story being edited, so that there's new HTML to show.
+
+		function changeHtml(html: string, rerender: () => void) {
+			useLivePreviewMock.mockReturnValue({html});
+			rerender();
+		}
+
+		beforeEach(() => {
+			story.storyFormat = 'Mock Format';
+			useLivePreviewMock.mockReturnValue({html: htmlFor('first')});
+		});
+
+		it("doesn't add anything to the preview at first", () => {
+			renderComponent();
+			expect(getFrames().dataset.html).toBe(htmlFor('first'));
+		});
+
+		it("doesn't reload the preview when the story stores something", () => {
+			renderComponent();
+
+			const {html, reloadKey} = getFrames().dataset;
+
+			storeInPreview({localStorage: {}, sessionStorage: {a: '1'}});
+			expect(getFrames().dataset.html).toBe(html);
+			expect(getFrames().dataset.reloadKey).toBe(reloadKey);
+		});
+
+		it('gives what the story stored to the next version of the preview', () => {
+			const {rerenderWith} = renderComponent();
+			const {reloadKey} = getFrames().dataset;
+			const storage = {localStorage: {a: '1'}, sessionStorage: {b: '2'}};
+
+			storeInPreview(storage);
+			changeHtml(htmlFor('second'), rerenderWith);
+			expect(storageGiven()).toEqual(storage);
+			expect(getFrames().dataset.html).toContain('second');
+			expect(getFrames().dataset.html).not.toContain('first');
+			expect(getFrames().dataset.reloadKey).not.toBe(reloadKey);
+		});
+
+		it('uses the most recent thing the story stored', () => {
+			const {rerenderWith} = renderComponent();
+
+			storeInPreview({localStorage: {}, sessionStorage: {a: '1'}});
+			storeInPreview({localStorage: {}, sessionStorage: {a: '2'}});
+			changeHtml(htmlFor('second'), rerenderWith);
+			storeInPreview({localStorage: {}, sessionStorage: {a: '3'}});
+			changeHtml(htmlFor('third'), rerenderWith);
+			expect(storageGiven()).toEqual({
+				localStorage: {},
+				sessionStorage: {a: '3'}
+			});
+		});
+
+		it('keeps giving it to later versions if the story stores nothing else', () => {
+			const {rerenderWith} = renderComponent();
+			const storage = {localStorage: {}, sessionStorage: {a: '1'}};
+
+			storeInPreview(storage);
+			changeHtml(htmlFor('second'), rerenderWith);
+			changeHtml(htmlFor('third'), rerenderWith);
+			expect(storageGiven()).toEqual(storage);
+		});
+
+		it("doesn't reload the preview if the HTML hasn't changed", () => {
+			const {rerenderWith} = renderComponent();
+			const {html, reloadKey} = getFrames().dataset;
+
+			storeInPreview({localStorage: {}, sessionStorage: {a: '1'}});
+			rerenderWith();
+			expect(getFrames().dataset.html).toBe(html);
+			expect(getFrames().dataset.reloadKey).toBe(reloadKey);
+		});
+
+		describe('when the restart button is clicked', () => {
+			function restart() {
+				fireEvent.click(
+					screen.getByRole('button', {name: 'dialogs.livePreview.restart'})
+				);
+			}
+
+			it('reloads the preview without what the story stored', () => {
+				const {rerenderWith} = renderComponent();
+
+				storeInPreview({localStorage: {a: '1'}, sessionStorage: {b: '2'}});
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).not.toBeUndefined();
+
+				const {reloadKey} = getFrames().dataset;
+
+				restart();
+				expect(storageGiven()).toBeUndefined();
+				expect(getFrames().dataset.html).toBe(htmlFor('second'));
+				expect(getFrames().dataset.reloadKey).not.toBe(reloadKey);
+			});
+
+			it("doesn't bring it back in later versions of the preview", () => {
+				const {rerenderWith} = renderComponent();
+
+				storeInPreview({localStorage: {}, sessionStorage: {a: '1'}});
+				restart();
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toBeUndefined();
+			});
+
+			it('keeps what the story stores afterward', () => {
+				const {rerenderWith} = renderComponent();
+				const storage = {localStorage: {}, sessionStorage: {a: 'new'}};
+
+				storeInPreview({localStorage: {}, sessionStorage: {a: 'old'}});
+				restart();
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toEqual(storage);
+			});
+		});
+
+		describe("with a story format whose storage isn't understood", () => {
+			const storage = {localStorage: {a: '1'}, sessionStorage: {b: '2'}};
+
+			it('keeps what the story stored while the same passage is being edited', () => {
+				const dialogs = [fakeEditStack(story.id, [story.passages[1].id])];
+				const {rerenderWith} = renderComponent({}, dialogs);
+
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toEqual(storage);
+			});
+
+			it('starts the story over when a different passage is edited', () => {
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[1].id])
+				]);
+
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), () =>
+					rerenderWith([fakeEditStack(story.id, [story.passages[2].id])])
+				);
+				expect(storageGiven()).toBeUndefined();
+				changeHtml(htmlFor('third'), () =>
+					rerenderWith([fakeEditStack(story.id, [story.passages[2].id])])
+				);
+				expect(storageGiven()).toBeUndefined();
+			});
+
+			it('starts the story over when it stops starting at the passage being edited', () => {
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[1].id])
+				]);
+
+				storeInPreview(storage);
+				fireEvent.click(
+					screen.getByRole('button', {
+						name: 'dialogs.livePreview.followPassage'
+					})
+				);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toBeUndefined();
+			});
+
+			it("doesn't change how the format resumes its session", () => {
+				const code = '!Utils.options.debug&&State.hasSessionStorage&&';
+
+				useLivePreviewMock.mockReturnValue({html: htmlFor(code)});
+				renderComponent();
+				expect(getFrames().dataset.html).toBe(htmlFor(code));
+			});
+		});
+
+		describe.each(['Harlowe', 'harlowe'])('with a story in %s', format => {
+			const storageAt = (...turns: unknown[]) => ({
+				localStorage: {kept: 'local'},
+				sessionStorage: {
+					'Saved Session': JSON.stringify(turns),
+					kept: 'session'
+				}
+			});
+
+			beforeEach(() => {
+				story.storyFormat = format;
+				story.passages[0].name = 'first passage';
+				story.passages[1].name = 'second passage';
+				story.passages[2].name = 'third passage';
+			});
+
+			it('keeps the session as it is while the passage it is at is being edited', () => {
+				const storage = storageAt('first passage', 'second passage');
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[1].id])
+				]);
+
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toEqual(storage);
+			});
+
+			it('moves the session to a different passage when it starts being edited, keeping everything else', () => {
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[1].id])
+				]);
+
+				storeInPreview(
+					storageAt('first passage', {
+						passage: 'second passage',
+						variables: {gold: '7'}
+					})
+				);
+				changeHtml(htmlFor('second'), () =>
+					rerenderWith([fakeEditStack(story.id, [story.passages[2].id])])
+				);
+
+				const given = storageGiven()!;
+
+				expect(session(given)).toEqual([
+					'first passage',
+					{passage: 'second passage', variables: {gold: '7'}},
+					'third passage'
+				]);
+				expect(given.localStorage).toEqual({kept: 'local'});
+				expect(given.sessionStorage.kept).toBe('session');
+			});
+
+			it("moves the session only once if the story doesn't store anything afterward", () => {
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[2].id])
+				]);
+
+				storeInPreview(storageAt('first passage'));
+				changeHtml(htmlFor('second'), rerenderWith);
+				changeHtml(htmlFor('third'), rerenderWith);
+				expect(session(storageGiven()!)).toEqual([
+					'first passage',
+					'third passage'
+				]);
+			});
+
+			it('leaves the session where it is if no passage is being edited', () => {
+				const storage = storageAt('first passage', 'second passage');
+				const {rerenderWith} = renderComponent();
+
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toEqual(storage);
+			});
+
+			it("leaves the session where it is if the preview isn't starting at the passage being edited", () => {
+				const storage = storageAt('first passage', 'second passage');
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[2].id])
+				]);
+
+				fireEvent.click(
+					screen.getByRole('button', {
+						name: 'dialogs.livePreview.followPassage'
+					})
+				);
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toEqual(storage);
+			});
+
+			it("doesn't start a session if the story hasn't stored one", () => {
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[2].id])
+				]);
+
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toBeUndefined();
+			});
+
+			it('lets the story resume its session when test tools are showing', () => {
+				const before =
+					'(r=!Utils.options.debug&&State.hasSessionStorage&&sessionStorage.getItem("Saved Session"))';
+				const after =
+					'(r=State.hasSessionStorage&&sessionStorage.getItem("Saved Session"))';
+
+				useLivePreviewMock.mockReturnValue({html: htmlFor(before)});
+				renderComponent();
+				expect(getFrames().dataset.html).toBe(htmlFor(after));
+			});
 		});
 	});
 
