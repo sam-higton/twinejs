@@ -16,6 +16,7 @@ import {Card} from '../card';
 import {useWindowStacking} from './use-window-stacking';
 import {
 	clampWindowRect,
+	fitWindowRect,
 	moveWindowRect,
 	resizeWindowRect,
 	WindowBounds,
@@ -162,7 +163,26 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 	React.useLayoutEffect(() => {
 		const bounds = getBounds();
 
-		setRect(clampWindowRect(savedState?.rect ?? defaultRect(bounds), bounds));
+		if (savedState) {
+			// If there's less space than there was--the page is now on a smaller
+			// screen, say--then where the window was might leave only a sliver of
+			// it showing, or put it under something else. Bring all of it into
+			// view. Otherwise, it goes exactly where it was.
+
+			const smaller =
+				savedState.bounds !== undefined &&
+				(bounds.height < savedState.bounds.height ||
+					bounds.width < savedState.bounds.width);
+
+			setRect(
+				smaller
+					? fitWindowRect(savedState.rect, bounds)
+					: clampWindowRect(savedState.rect, bounds)
+			);
+		} else {
+			setRect(clampWindowRect(defaultRect(bounds), bounds));
+		}
+
 		// The dependencies are intentionally empty. We only want the default the
 		// first time the window appears.
 	}, []);
@@ -172,9 +192,31 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 
 	React.useEffect(() => {
 		if (stateId !== undefined && stateStore && rect && !dragging) {
-			stateStore.set(stateId, {mode, rect, zIndex});
+			stateStore.set(stateId, {mode, rect, zIndex, bounds: getBounds()});
 		}
-	}, [dragging, mode, rect, stateId, stateStore, zIndex]);
+	}, [dragging, getBounds, mode, rect, stateId, stateStore, zIndex]);
+
+	// When windows are reset, go back to where we first appeared--entirely in
+	// view, even if that isn't quite the same place.
+
+	const latestDefaults = React.useRef({defaultMode, defaultRect});
+
+	latestDefaults.current = {defaultMode, defaultRect};
+
+	React.useEffect(
+		() =>
+			stateStore?.onReset(() => {
+				const bounds = getBounds();
+
+				endDrag.current?.();
+				setAnimating(true);
+				setMode(latestDefaults.current.defaultMode);
+				setRect(
+					fitWindowRect(latestDefaults.current.defaultRect(bounds), bounds)
+				);
+			}),
+		[getBounds, stateStore]
+	);
 
 	// A window that's closed should be in front when it's opened again, not
 	// wherever it was among the others. (This doesn't run when the page is

@@ -1038,6 +1038,221 @@ describe('<WindowCard>', () => {
 			expect(getWindow()).toHaveStyle({top: '0px'});
 		});
 
+		describe('when it had more space last time', () => {
+			// As if it was last used on a screen twice the size, near the bottom
+			// right corner.
+
+			const bigger = {height: bounds.height * 2, width: bounds.width * 2};
+			const farRect = {
+				height: 250,
+				left: bounds.width * 2 - 400,
+				top: bounds.height * 2 - 300,
+				width: 350
+			};
+
+			it('appears entirely inside the space it has now', () => {
+				renderRemembered(
+					createWindowStateStore({
+						'mock-id': {bounds: bigger, mode: 'floating', rect: farRect}
+					})
+				);
+				expect(getWindow()).toHaveStyle({
+					height: '250px',
+					left: `${bounds.width - 350}px`,
+					top: `${bounds.height - 250}px`,
+					width: '350px'
+				});
+			});
+
+			it('appears no bigger than the space it has now', () => {
+				renderRemembered(
+					createWindowStateStore({
+						'mock-id': {
+							bounds: bigger,
+							mode: 'floating',
+							rect: {
+								height: bounds.height + 300,
+								left: 200,
+								top: 100,
+								width: bounds.width + 400
+							}
+						}
+					})
+				);
+				expect(getWindow()).toHaveStyle({
+					height: `${bounds.height}px`,
+					left: '0px',
+					top: '0px',
+					width: `${bounds.width}px`
+				});
+			});
+
+			it.each([
+				['only less wide', {height: bounds.height, width: bounds.width + 1}],
+				['only less tall', {height: bounds.height + 1, width: bounds.width}]
+			])('does the same if the space is %s', (_, savedBounds) => {
+				renderRemembered(
+					createWindowStateStore({
+						'mock-id': {
+							bounds: savedBounds,
+							mode: 'floating',
+							rect: {...savedRect, left: bounds.width - 100}
+						}
+					})
+				);
+				expect(getWindow()).toHaveStyle({left: `${bounds.width - 350}px`});
+			});
+
+			it('stays where it was if that already fits', () => {
+				renderRemembered(
+					createWindowStateStore({
+						'mock-id': {bounds: bigger, mode: 'floating', rect: savedRect}
+					})
+				);
+				expect(getWindow()).toHaveStyle({
+					height: '250px',
+					left: '30px',
+					top: '40px',
+					width: '350px'
+				});
+			});
+
+			it('records where it ended up, and the space it has now', () => {
+				const store = createWindowStateStore({
+					'mock-id': {bounds: bigger, mode: 'floating', rect: farRect}
+				});
+
+				renderRemembered(store);
+				expect(store.get('mock-id')).toEqual(
+					expect.objectContaining({
+						bounds,
+						rect: {
+							height: 250,
+							left: bounds.width - 350,
+							top: bounds.height - 250,
+							width: 350
+						}
+					})
+				);
+			});
+		});
+
+		it.each([
+			['the same space', bounds],
+			['less space', {height: bounds.height / 2, width: bounds.width / 2}]
+		])(
+			'appears exactly where it was, even partly out of view, if it had %s last time',
+			(_, savedBounds) => {
+				renderRemembered(
+					createWindowStateStore({
+						'mock-id': {
+							bounds: savedBounds,
+							mode: 'floating',
+							rect: {...savedRect, left: bounds.width - 100}
+						}
+					})
+				);
+				expect(getWindow()).toHaveStyle({left: `${bounds.width - 100}px`});
+			}
+		);
+
+		describe('when windows are reset', () => {
+			it('goes back to where it first appears', () => {
+				const store = createWindowStateStore({
+					'mock-id': {mode: 'right', rect: savedRect}
+				});
+
+				renderRemembered(store);
+				expect(getWindow()).toHaveClass('mode-right');
+				act(() => store.reset());
+				expect(getWindow()).toHaveClass('mode-floating');
+				expect(getWindow()).toHaveStyle({
+					height: '300px',
+					left: '100px',
+					top: '50px',
+					width: '400px'
+				});
+			});
+
+			it('goes back to being snapped if that is how it first appears', () => {
+				const store = createWindowStateStore({
+					'mock-id': {mode: 'floating', rect: savedRect}
+				});
+
+				renderRemembered(store, {defaultMode: 'left'});
+				act(() => store.reset());
+				expect(getWindow()).toHaveClass('mode-left');
+			});
+
+			it('goes back after being moved', () => {
+				const store = createWindowStateStore();
+
+				renderRemembered(store);
+				drag(
+					getTitleBar(),
+					{clientX: 200, clientY: 60},
+					{clientX: 450, clientY: 300}
+				);
+				expect(getWindow()).toHaveStyle({left: '350px', top: '290px'});
+				act(() => store.reset());
+				expect(getWindow()).toHaveStyle({left: '100px', top: '50px'});
+			});
+
+			it('ends up entirely in view, even if where it first appears is not', () => {
+				const store = createWindowStateStore();
+
+				renderRemembered(store, {
+					defaultRect: () => ({...defaultRect, left: bounds.width - 100})
+				});
+				expect(getWindow()).toHaveStyle({left: `${bounds.width - 100}px`});
+				act(() => store.reset());
+				expect(getWindow()).toHaveStyle({left: `${bounds.width - 400}px`});
+			});
+
+			it('uses the latest defaultRect prop', () => {
+				const store = createWindowStateStore();
+				const {rerender} = renderRemembered(store);
+
+				rerender(
+					<WindowStateContext.Provider value={store}>
+						<WindowCard
+							defaultRect={() => savedRect}
+							headerLabel="mock-header-label"
+							onClose={jest.fn()}
+							stateId="mock-id"
+						/>
+					</WindowStateContext.Provider>
+				);
+				act(() => store.reset());
+				expect(getWindow()).toHaveStyle({left: '30px', top: '40px'});
+			});
+
+			it('records where it went back to', () => {
+				const store = createWindowStateStore({
+					'mock-id': {mode: 'right', rect: savedRect}
+				});
+
+				renderRemembered(store);
+				act(() => store.reset());
+				expect(store.get('mock-id')).toEqual(
+					expect.objectContaining({mode: 'floating', rect: defaultRect})
+				);
+			});
+
+			it('goes back even if it has no ID to be remembered by', () => {
+				const store = createWindowStateStore();
+
+				renderRemembered(store, {stateId: undefined});
+				fireEvent.click(
+					screen.getByRole('button', {name: 'components.windowCard.snapLeft'})
+				);
+				expect(getWindow()).toHaveClass('mode-left');
+				act(() => store.reset());
+				expect(getWindow()).toHaveClass('mode-floating');
+				expect(store.all()).toEqual({});
+			});
+		});
+
 		it('uses its default position if it is not remembered', () => {
 			renderRemembered(
 				createWindowStateStore({other: {mode: 'right', rect: savedRect}})
@@ -1051,6 +1266,7 @@ describe('<WindowCard>', () => {
 
 			renderRemembered(store);
 			expect(store.get('mock-id')).toEqual({
+				bounds,
 				mode: 'floating',
 				rect: defaultRect,
 				zIndex: parseInt(getWindow().style.zIndex)
@@ -1116,6 +1332,7 @@ describe('<WindowCard>', () => {
 
 			unmount();
 			expect(store.get('mock-id')).toEqual({
+				bounds,
 				mode: 'floating',
 				rect: defaultRect
 			});

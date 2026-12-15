@@ -190,6 +190,15 @@ describe('editor layout saving', () => {
 			});
 		});
 
+		it('saves when windows are reset', () => {
+			renderComponent({
+				dialogs: [],
+				windows: {'live-preview': windowState}
+			});
+			act(() => windows?.reset());
+			expect(loadEditorLayout(story)?.windows).toEqual({});
+		});
+
 		it('stops saving window moves once it is removed', () => {
 			const {unmount} = renderComponent();
 			const store = windows;

@@ -80,6 +80,13 @@ describe('<StoryActions>', () => {
 		).toBeInTheDocument();
 	});
 
+	it('displays a button to reset windows', async () => {
+		await renderComponent();
+		expect(
+			screen.getByText('routes.storyEdit.toolbar.resetWindows')
+		).toBeInTheDocument();
+	});
+
 	it("doesn't display a resources button if stories are kept in the browser", async () => {
 		await renderComponent();
 		expect(

@@ -75,6 +75,24 @@ describe('parseWindowStates()', () => {
 			none: state
 		}));
 
+	it('keeps how much space a window had', () =>
+		expect(
+			parseWindowStates({
+				one: {...state, bounds: {height: 800, width: 1000, extra: true}}
+			})
+		).toEqual({one: {...state, bounds: {height: 800, width: 1000}}}));
+
+	it.each([
+		['is not an object', 'bad'],
+		['is null', null],
+		['is missing a dimension', {height: 800}],
+		['is not numeric', {height: '800', width: 1000}]
+	])('ignores how much space a window had if that %s', (_, bounds) =>
+		expect(parseWindowStates({one: {...state, bounds}})).toEqual({
+			one: state
+		})
+	);
+
 	it('ignores layering that is not a number', () =>
 		expect(parseWindowStates({one: {...state, zIndex: 'bad'}})).toEqual({
 			one: state
@@ -122,11 +140,58 @@ describe('createWindowStateStore()', () => {
 		expect(store.all()).toEqual({two: state});
 	});
 
-	it('forgets how a window was layered but not where it was', () => {
-		const store = createWindowStateStore({one: {...state, zIndex: 5}});
+	it('forgets how a window was layered but nothing else about it', () => {
+		const remembered = {...state, bounds: {height: 800, width: 1000}};
+		const store = createWindowStateStore({one: {...remembered, zIndex: 5}});
 
 		store.forgetStacking('one');
-		expect(store.get('one')).toEqual(state);
+		expect(store.get('one')).toEqual(remembered);
+	});
+
+	it('notices a change in how much space a window had', () => {
+		const store = createWindowStateStore();
+		const listener = jest.fn();
+
+		store.set('one', {...state, bounds: {height: 800, width: 1000}});
+		store.subscribe(listener);
+		store.set('one', {...state, bounds: {height: 800, width: 1000}});
+		expect(listener).not.toHaveBeenCalled();
+		store.set('one', {...state, bounds: {height: 600, width: 1000}});
+		expect(listener).toHaveBeenCalledTimes(1);
+		expect(store.get('one')?.bounds).toEqual({height: 600, width: 1000});
+	});
+
+	describe('when reset', () => {
+		it('forgets every window', () => {
+			const store = createWindowStateStore({one: state, two: state});
+
+			store.reset();
+			expect(store.all()).toEqual({});
+		});
+
+		it('tells reset listeners, then subscribers', () => {
+			const store = createWindowStateStore({one: state});
+			const calls: string[] = [];
+
+			store.subscribe(() => calls.push(`changed ${Object.keys(store.all())}`));
+			store.onReset(() => {
+				calls.push('reset');
+				store.set('one', {...state, mode: 'left'});
+			});
+			store.reset();
+			expect(calls).toEqual(['reset', 'changed one', 'changed one']);
+			expect(store.get('one')).toEqual({...state, mode: 'left'});
+		});
+
+		it('stops telling a reset listener once it unsubscribes', () => {
+			const store = createWindowStateStore();
+			const listener = jest.fn();
+			const unsubscribe = store.onReset(listener);
+
+			unsubscribe();
+			store.reset();
+			expect(listener).not.toHaveBeenCalled();
+		});
 	});
 
 	it('tells subscribers about changes', () => {

@@ -7,6 +7,7 @@ import {DetailsButton} from './details-button';
 import {FindReplaceButton} from './find-replace-button';
 import {JavaScriptButton} from './javascript-button';
 import {PassageTagsButton} from './passage-tags-button';
+import {ResetWindowsButton} from './reset-windows-button';
 import {ResourcesButton} from './resources-button';
 import {StylesheetButton} from './stylesheet-button';
 
@@ -32,6 +33,7 @@ export const StoryActions: React.FC<StoryActionsProps> = props => {
 			<StylesheetButton story={story} />
 			{/* Resources are kept in online storage, so need a copy of the app that uses it. */}
 			{isRemoteStorage() && <ResourcesButton story={story} />}
+			<ResetWindowsButton />
 		</ButtonBar>
 	);
 };

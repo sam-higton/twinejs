@@ -81,6 +81,25 @@ export function clampWindowRect(
 }
 
 /**
+ * Constrains a window rect so that all of it is inside the bounds, making it
+ * smaller if that's what it takes. Use this to put a window somewhere it's
+ * easy to find; `clampWindowRect()` only makes sure it can be found at all.
+ */
+export function fitWindowRect(
+	rect: WindowRect,
+	bounds: WindowBounds
+): WindowRect {
+	const {height, width} = clampWindowRect(rect, bounds);
+
+	return {
+		height,
+		width,
+		left: clamp(rect.left, 0, Math.max(bounds.width - width, 0)),
+		top: clamp(rect.top, 0, Math.max(bounds.height - height, 0))
+	};
+}
+
+/**
  * Returns a rect moved by an offset, constrained to the bounds.
  */
 export function moveWindowRect(

@@ -1,10 +1,16 @@
 import * as React from 'react';
-import {WindowMode, WindowRect} from './window-geometry';
+import {WindowBounds, WindowMode, WindowRect} from './window-geometry';
 
 /**
  * Where a window is, in a form that can be saved and given back to it later.
  */
 export interface WindowState {
+	/**
+	 * How much space the window had to move around in. If it has less the next
+	 * time it appears--the page is on a smaller screen, say--it's moved so that
+	 * it fits.
+	 */
+	bounds?: WindowBounds;
 	mode: WindowMode;
 	/**
 	 * Position and size of the window when it's floating.
@@ -36,6 +42,16 @@ export interface WindowStateStore {
 	 * Forgets how a window was layered, but not where it was.
 	 */
 	forgetStacking: (id: string) => void;
+	/**
+	 * Calls a function whenever windows are reset. Returns a function that stops
+	 * that.
+	 */
+	onReset: (listener: () => void) => () => void;
+	/**
+	 * Forgets where every window was, and tells the windows that are open to go
+	 * back to where they first appear.
+	 */
+	reset: () => void;
 	get: (id: string) => WindowState | undefined;
 	set: (id: string, state: WindowState) => void;
 	/**
@@ -84,6 +100,18 @@ export function parseWindowStates(value: unknown): Record<string, WindowState> {
 			if (Number.isFinite(state.zIndex)) {
 				result[id].zIndex = state.zIndex;
 			}
+
+			if (
+				typeof state.bounds === 'object' &&
+				state.bounds !== null &&
+				Number.isFinite(state.bounds.height) &&
+				Number.isFinite(state.bounds.width)
+			) {
+				result[id].bounds = {
+					height: state.bounds.height,
+					width: state.bounds.width
+				};
+			}
 		}
 	}
 
@@ -99,6 +127,8 @@ function sameState(a: WindowState | undefined, b: WindowState) {
 		a !== undefined &&
 		a.mode === b.mode &&
 		a.zIndex === b.zIndex &&
+		a.bounds?.height === b.bounds?.height &&
+		a.bounds?.width === b.bounds?.width &&
 		a.rect.height === b.rect.height &&
 		a.rect.left === b.rect.left &&
 		a.rect.top === b.rect.top &&
@@ -111,6 +141,7 @@ export function createWindowStateStore(
 ): WindowStateStore {
 	let states = {...initial};
 	const listeners = new Set<() => void>();
+	const resetListeners = new Set<() => void>();
 
 	function changed() {
 		// A listener might unsubscribe, or subscribe another, while we do this.
@@ -133,16 +164,41 @@ export function createWindowStateStore(
 		},
 		forgetStacking(id) {
 			if (has(id) && states[id].zIndex !== undefined) {
-				const {mode, rect} = states[id];
+				const state = {...states[id]};
 
-				states = {...states, [id]: {mode, rect}};
+				delete state.zIndex;
+				states = {...states, [id]: state};
 				changed();
 			}
+		},
+		onReset(listener) {
+			resetListeners.add(listener);
+			return () => {
+				resetListeners.delete(listener);
+			};
+		},
+		reset() {
+			states = {};
+
+			// Windows that are open record where they've gone back to.
+
+			for (const listener of Array.from(resetListeners)) {
+				listener();
+			}
+
+			changed();
 		},
 		get: id => (has(id) ? states[id] : undefined),
 		set(id, state) {
 			if (!has(id) || !sameState(states[id], state)) {
-				states = {...states, [id]: {...state, rect: {...state.rect}}};
+				states = {
+					...states,
+					[id]: {
+						...state,
+						bounds: state.bounds && {...state.bounds},
+						rect: {...state.rect}
+					}
+				};
 				changed();
 			}
 		},
