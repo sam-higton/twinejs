@@ -42,6 +42,45 @@ describe('<RouteToolbar>', () => {
 		expect(screen.getByTestId('mock-tab-content-2')).toBeInTheDocument();
 	});
 
+	describe('when given a default tab', () => {
+		const tabs = {
+			'mock-tab-1': <div data-testid="mock-tab-content-1" />,
+			'mock-tab-2': <div data-testid="mock-tab-content-2" />
+		};
+
+		it('selects that tab to begin with', () => {
+			renderComponent({tabs, defaultTabIndex: 1});
+			expect(screen.getByTestId('mock-tab-content-2')).toBeInTheDocument();
+			expect(
+				screen.queryByTestId('mock-tab-content-1')
+			).not.toBeInTheDocument();
+		});
+
+		it.each([
+			['is past the last tab', 2],
+			['is negative', -1],
+			['is not a whole number', 0.5]
+		])('selects the first tab if it %s', (_, defaultTabIndex) => {
+			renderComponent({tabs, defaultTabIndex});
+			expect(screen.getByTestId('mock-tab-content-1')).toBeInTheDocument();
+		});
+	});
+
+	it('calls the onSelectTab prop when a tab is selected', () => {
+		const onSelectTab = jest.fn();
+
+		renderComponent({
+			onSelectTab,
+			tabs: {
+				'mock-tab-1': <div data-testid="mock-tab-content-1" />,
+				'mock-tab-2': <div data-testid="mock-tab-content-2" />
+			}
+		});
+		expect(onSelectTab).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByText('mock-tab-2'));
+		expect(onSelectTab.mock.calls).toEqual([[1]]);
+	});
+
 	it('displays a help button that opens the URL given in helpUrl prop in a new tab', () => {
 		const openSpy = jest
 			.spyOn(window, 'open')

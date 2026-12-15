@@ -1,4 +1,4 @@
-import {act, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import {createMemoryHistory} from 'history';
 import {axe} from 'jest-axe';
 import * as React from 'react';
@@ -12,14 +12,20 @@ import {
 	fakeStory,
 	StoryInspector
 } from '../../../test-util';
-import {InnerStoryEditRoute} from '../story-edit-route';
+import {
+	editorLayoutKey,
+	loadEditorLayout,
+	saveEditorLayout
+} from '../editor-layout';
+import {InnerStoryEditRoute, StoryEditRoute} from '../story-edit-route';
 import {useZoomShortcuts} from '../use-zoom-shortcuts';
 
 jest.mock('../toolbar/story-edit-toolbar');
+jest.mock('../../../dialogs/passage-edit/passage-edit-stack');
 jest.mock('../use-zoom-shortcuts');
 jest.mock('../../../components/passage/passage-map/passage-map');
 
-const TestStoryEditRoute: React.FC = () => {
+const TestStoryEditRoute: React.FC<{outer?: boolean}> = ({outer}) => {
 	const {stories} = useStoriesContext();
 
 	return (
@@ -29,7 +35,7 @@ const TestStoryEditRoute: React.FC = () => {
 			})}
 		>
 			<Route path="/stories/:storyId">
-				<InnerStoryEditRoute />
+				{outer ? <StoryEditRoute /> : <InnerStoryEditRoute />}
 				<StoryInspector />
 			</Route>
 		</Router>
@@ -39,9 +45,13 @@ const TestStoryEditRoute: React.FC = () => {
 describe('<StoryEditRoute>', () => {
 	const useZoomShortcutsMock = useZoomShortcuts as jest.Mock;
 
+	beforeEach(() => window.localStorage.clear());
+	afterAll(() => window.localStorage.clear());
+
 	async function renderComponent(
 		story: Story,
-		contexts?: FakeStateProviderProps
+		contexts?: FakeStateProviderProps,
+		outer?: boolean
 	) {
 		const format = fakeLoadedStoryFormat();
 
@@ -56,7 +66,7 @@ describe('<StoryEditRoute>', () => {
 				stories={[story]}
 				storyFormats={[format]}
 			>
-				<TestStoryEditRoute />
+				<TestStoryEditRoute outer={outer} />
 			</FakeStateProvider>
 		);
 
@@ -91,6 +101,95 @@ describe('<StoryEditRoute>', () => {
 	it('sets up zoom keyboard shortcuts', async () => {
 		await renderComponent(fakeStory());
 		expect(useZoomShortcutsMock).toHaveBeenCalled();
+	});
+
+	describe('remembering how the editor is set up', () => {
+		it('saves it under a key for the story', async () => {
+			const story = fakeStory();
+
+			await renderComponent(story);
+			expect(Object.keys(window.localStorage)).toEqual([
+				editorLayoutKey(story)
+			]);
+			expect(loadEditorLayout(story)).toEqual({
+				dialogs: [],
+				scroll: undefined,
+				toolbarTab: undefined,
+				windows: {}
+			});
+		});
+
+		it('saves the toolbar tab when one is selected', async () => {
+			const story = fakeStory();
+
+			await renderComponent(story);
+			fireEvent.click(screen.getByText('onSelectTab'));
+			expect(loadEditorLayout(story)?.toolbarTab).toBe(3);
+		});
+
+		it("doesn't open any dialogs if nothing was saved", async () => {
+			await renderComponent(fakeStory(), undefined, true);
+			expect(
+				screen.queryByTestId('mock-passage-edit-stack')
+			).not.toBeInTheDocument();
+		});
+
+		it('opens the passage editors that were saved', async () => {
+			const story = fakeStory(3);
+
+			saveEditorLayout(story, {
+				dialogs: [
+					{
+						type: 'passageEditors',
+						groups: [
+							{
+								id: 0,
+								passages: [story.passages[2].name, story.passages[0].name]
+							}
+						],
+						passages: [story.passages[2].name, story.passages[0].name]
+					}
+				],
+				windows: {}
+			});
+			await renderComponent(story, undefined, true);
+			expect(
+				screen.getByTestId('mock-passage-edit-stack').dataset.passageIds
+			).toBe(JSON.stringify([story.passages[2].id, story.passages[0].id]));
+		});
+
+		it('selects the toolbar tab that was saved', async () => {
+			const story = fakeStory();
+
+			saveEditorLayout(story, {dialogs: [], toolbarTab: 2, windows: {}});
+			await renderComponent(story, undefined, true);
+			expect(
+				screen.getByTestId('mock-story-edit-toolbar').dataset.defaultTabIndex
+			).toBe('2');
+		});
+
+		it("doesn't restore what was saved for another story", async () => {
+			const other = fakeStory(1);
+
+			saveEditorLayout(other, {
+				dialogs: [
+					{
+						type: 'passageEditors',
+						groups: [{id: 0, passages: [other.passages[0].name]}],
+						passages: [other.passages[0].name]
+					}
+				],
+				toolbarTab: 2,
+				windows: {}
+			});
+			await renderComponent(fakeStory(), undefined, true);
+			expect(
+				screen.queryByTestId('mock-passage-edit-stack')
+			).not.toBeInTheDocument();
+			expect(
+				screen.getByTestId('mock-story-edit-toolbar').dataset.defaultTabIndex
+			).toBeUndefined();
+		});
 	});
 
 	it('is accessible', async () => {

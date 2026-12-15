@@ -20,6 +20,11 @@ import {PassageEditStack} from '../passage-edit';
 import {LivePreviewFrames} from './live-preview-frames';
 import './live-preview.css';
 
+/**
+ * The ID that the live preview's window is remembered by.
+ */
+export const livePreviewWindowStateId = 'live-preview';
+
 export interface LivePreviewDialogProps extends DialogComponentProps {
 	storyId: string;
 }
@@ -151,6 +156,7 @@ const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 				}
 				headerLabel={t('dialogs.livePreview.title', {storyName: story.name})}
 				onClose={onClose}
+				stateId={livePreviewWindowStateId}
 			>
 				{error ? (
 					<ErrorMessage>{error.message}</ErrorMessage>

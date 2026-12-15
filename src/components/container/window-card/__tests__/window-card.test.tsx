@@ -2,6 +2,11 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
 import {WindowCard, WindowCardProps} from '../window-card';
+import {
+	createWindowStateStore,
+	WindowStateContext,
+	WindowStateStore
+} from '../window-state';
 
 // jsdom doesn't do layout, so the space a window thinks it has falls back to
 // the size of the jsdom window.
@@ -301,7 +306,9 @@ describe('<WindowCard>', () => {
 			expect(getWindow()).toHaveClass('mode-maximized');
 			expect(getWindow()).not.toHaveClass('mode-floating');
 			expect(screen.getByLabelText('common.unmaximize')).toBeInTheDocument();
-			expect(screen.queryByLabelText('common.maximize')).not.toBeInTheDocument();
+			expect(
+				screen.queryByLabelText('common.maximize')
+			).not.toBeInTheDocument();
 		});
 
 		it('returns the window to floating when clicked again', () => {
@@ -415,7 +422,9 @@ describe('<WindowCard>', () => {
 			expect(onRaise).not.toHaveBeenCalled();
 			fireEvent.pointerDown(
 				// eslint-disable-next-line testing-library/no-node-access
-				getWindow('first').querySelector('[data-testid="window-card-children"]')!
+				getWindow('first').querySelector(
+					'[data-testid="window-card-children"]'
+				)!
 			);
 			expect(onRaise).toHaveBeenCalledTimes(1);
 			expect(parseInt(getWindow('first').style.zIndex)).toBeGreaterThan(
@@ -932,6 +941,196 @@ describe('<WindowCard>', () => {
 				'aria-hidden',
 				'true'
 			);
+		});
+	});
+
+	describe('when windows are being remembered', () => {
+		const savedRect = {height: 250, left: 30, top: 40, width: 350};
+
+		function renderRemembered(
+			store: WindowStateStore,
+			props?: Partial<WindowCardProps>
+		) {
+			return render(
+				<WindowStateContext.Provider value={store}>
+					<WindowCard
+						defaultRect={() => defaultRect}
+						headerLabel="mock-header-label"
+						onClose={jest.fn()}
+						stateId="mock-id"
+						{...props}
+					>
+						<div data-testid="window-card-children" />
+					</WindowCard>
+				</WindowStateContext.Provider>
+			);
+		}
+
+		it('appears where it was last time', () => {
+			renderRemembered(
+				createWindowStateStore({'mock-id': {mode: 'floating', rect: savedRect}})
+			);
+			expect(getWindow()).toHaveStyle({
+				height: '250px',
+				left: '30px',
+				top: '40px',
+				width: '350px'
+			});
+		});
+
+		it('appears snapped the way it was last time, instead of its default', () => {
+			renderRemembered(
+				createWindowStateStore({'mock-id': {mode: 'right', rect: savedRect}}),
+				{defaultMode: 'left'}
+			);
+			expect(getWindow()).toHaveClass('mode-right');
+		});
+
+		it('appears layered the way it was last time', () => {
+			renderRemembered(
+				createWindowStateStore({
+					'mock-id': {mode: 'floating', rect: savedRect, zIndex: 3}
+				})
+			);
+			expect(getWindow()).toHaveStyle({zIndex: '3'});
+		});
+
+		it('stays layered the way it was when it appears as the active window', () => {
+			renderRemembered(
+				createWindowStateStore({
+					'mock-id': {mode: 'floating', rect: savedRect, zIndex: 3}
+				}),
+				{active: true}
+			);
+			expect(getWindow()).toHaveStyle({zIndex: '3'});
+		});
+
+		it('still comes to the front when it becomes active later', () => {
+			const store = createWindowStateStore({
+				'mock-id': {mode: 'floating', rect: savedRect, zIndex: 3}
+			});
+			const {rerender} = renderRemembered(store);
+
+			rerender(
+				<WindowStateContext.Provider value={store}>
+					<WindowCard
+						active
+						defaultRect={() => defaultRect}
+						headerLabel="mock-header-label"
+						onClose={jest.fn()}
+						stateId="mock-id"
+					/>
+				</WindowStateContext.Provider>
+			);
+			expect(parseInt(getWindow().style.zIndex)).toBeGreaterThan(3);
+		});
+
+		it('keeps a remembered position inside the space it has', () => {
+			renderRemembered(
+				createWindowStateStore({
+					'mock-id': {
+						mode: 'floating',
+						rect: {...savedRect, left: bounds.width + 500, top: -100}
+					}
+				})
+			);
+			expect(parseFloat(getWindow().style.left)).toBeLessThan(bounds.width);
+			expect(getWindow()).toHaveStyle({top: '0px'});
+		});
+
+		it('uses its default position if it is not remembered', () => {
+			renderRemembered(
+				createWindowStateStore({other: {mode: 'right', rect: savedRect}})
+			);
+			expect(getWindow()).toHaveClass('mode-floating');
+			expect(getWindow()).toHaveStyle({left: '100px', top: '50px'});
+		});
+
+		it('records where it is when it appears', () => {
+			const store = createWindowStateStore();
+
+			renderRemembered(store);
+			expect(store.get('mock-id')).toEqual({
+				mode: 'floating',
+				rect: defaultRect,
+				zIndex: parseInt(getWindow().style.zIndex)
+			});
+		});
+
+		it('records where it is moved to, once the move ends', () => {
+			const store = createWindowStateStore();
+
+			renderRemembered(store);
+			startDrag(getTitleBar(), {clientX: 200, clientY: 60});
+			fireEvent.pointerMove(window, {clientX: 250, clientY: 90});
+			expect(store.get('mock-id')?.rect).toEqual(defaultRect);
+			fireEvent.pointerUp(window, {clientX: 250, clientY: 90});
+			expect(store.get('mock-id')?.rect).toEqual({
+				...defaultRect,
+				left: 150,
+				top: 80
+			});
+		});
+
+		it('records being resized', () => {
+			const store = createWindowStateStore();
+
+			renderRemembered(store);
+			drag(
+				screen.getByTestId('window-card-resize-e'),
+				{clientX: 500, clientY: 200},
+				{clientX: 550, clientY: 200}
+			);
+			expect(store.get('mock-id')?.rect).toEqual({...defaultRect, width: 450});
+		});
+
+		it('records being snapped', () => {
+			const store = createWindowStateStore();
+
+			renderRemembered(store);
+			fireEvent.click(
+				screen.getByRole('button', {name: 'components.windowCard.snapLeft'})
+			);
+			expect(store.get('mock-id')).toEqual(
+				expect.objectContaining({mode: 'left', rect: defaultRect})
+			);
+		});
+
+		it('records being brought to the front', () => {
+			const store = createWindowStateStore();
+
+			renderRemembered(store);
+			renderComponent({headerLabel: 'other-window'});
+			fireEvent.pointerDown(getWindow());
+			expect(store.get('mock-id')?.zIndex).toBe(
+				parseInt(getWindow().style.zIndex)
+			);
+			expect(parseInt(getWindow().style.zIndex)).toBeGreaterThan(
+				parseInt(getWindow('other-window').style.zIndex)
+			);
+		});
+
+		it('forgets how it was layered, but not where it was, when it is removed', () => {
+			const store = createWindowStateStore();
+			const {unmount} = renderRemembered(store);
+
+			unmount();
+			expect(store.get('mock-id')).toEqual({
+				mode: 'floating',
+				rect: defaultRect
+			});
+		});
+
+		it('records nothing if it has no ID to be remembered by', () => {
+			const store = createWindowStateStore();
+
+			renderRemembered(store, {stateId: undefined});
+			drag(
+				getTitleBar(),
+				{clientX: 200, clientY: 60},
+				{clientX: 250, clientY: 90}
+			);
+			expect(store.all()).toEqual({});
 		});
 	});
 

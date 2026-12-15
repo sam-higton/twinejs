@@ -26,6 +26,11 @@ import {FloatingDialogComponent} from '../context';
 import {DialogComponentProps} from '../dialogs.types';
 import './story-resources.css';
 
+/**
+ * The ID that the resources window is remembered by.
+ */
+export const storyResourcesWindowStateId = 'story-resources';
+
 export interface StoryResourcesDialogProps extends DialogComponentProps {
 	storyId: string;
 }
@@ -192,6 +197,7 @@ const InnerStoryResourcesDialog: React.FC<
 					storyName: story.name
 				})}
 				onClose={onClose}
+				stateId={storyResourcesWindowStateId}
 			>
 				<div
 					className={classNames('story-resources', {

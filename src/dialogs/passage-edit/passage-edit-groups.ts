@@ -51,6 +51,19 @@ export type PassageEditMoveTarget =
 	  }
 	| {origin: {left: number; top: number}};
 
+/**
+ * What the ID of every passage editor window starts with, where window
+ * positions are remembered.
+ */
+export const passageEditWindowStatePrefix = 'passage-editors-';
+
+/**
+ * Returns the ID that a group's window is remembered by.
+ */
+export function passageEditWindowStateId(groupId: number) {
+	return `${passageEditWindowStatePrefix}${groupId}`;
+}
+
 function nextGroupId(groups: PassageEditGroup[]) {
 	return groups.reduce((result, {id}) => Math.max(result, id), -1) + 1;
 }

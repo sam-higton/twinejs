@@ -31,6 +31,7 @@ import {PassageEditContents} from './passage-edit-contents';
 import {
 	normalizePassageEditLayout,
 	PassageEditGroup,
+	passageEditWindowStateId,
 	selectedPassageId
 } from './passage-edit-groups';
 import {passageTabId, passageTabPanelId, PassageTabs} from './passage-tabs';
@@ -230,6 +231,7 @@ const InnerPassageEditStack: React.FC<PassageEditStackProps> = props => {
 						active={group.id === layout.activeGroupId}
 						className="passage-edit-window"
 						defaultRect={bounds => defaultRect(group, bounds)}
+						stateId={passageEditWindowStateId(group.id)}
 						headerDisplayLabel={
 							<>
 								{/*
