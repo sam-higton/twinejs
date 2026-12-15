@@ -8,12 +8,35 @@ and S3 only -- no servers -- so it costs next to nothing to run for one person.
 your domain (Route 53, ACM certificate)
         |
    CloudFront -- auth-function.js checks every request for a session
-        |-- /*       -> "site" bucket: the app and login.html
-        `-- /data/*  -> "data" bucket: stories/<name>.twee, prefs.json, ...
+        |-- /*            -> "site" bucket: the app and login.html
+        |-- /data/*       -> "data" bucket: stories/<name>.twee, prefs.json, ...
+        |-- /published/*  -> "data" bucket, published/ folder (public, read-only)
+        `-- /resources/*  -> "data" bucket, resources/ folder (public, read-only)
 ```
 
 Both buckets are private; only CloudFront can read or write them. The data
 bucket keeps old versions of every file for 90 days.
+
+## What's public
+
+Everything needs you to be signed in, except two folders of the data bucket
+that anyone can read:
+
+- `/published/<name>` is a story you've published with Build > Publish to
+  Site. Unpublish takes it down again.
+- `/resources/<story IFID>/<file>` is an image, script or other file you've
+  uploaded in a story's Resources window, for the story to load.
+
+They can only be read this way. Putting files there, or removing them, goes
+through `/data/` like everything else, so needs you to be signed in.
+
+Nothing is cached for more than a second, and browsers are told to check for a
+new version every time, so publishing again or replacing a resource shows up
+right away with nothing to invalidate.
+
+Published stories and resources are served from the same site as the app
+itself, so only publish stories and upload scripts that you trust: a script in
+one runs with the same standing in your browser as the app does.
 
 ## Setting up
 

@@ -281,6 +281,25 @@
 			"title": "Story JavaScript",
 			"explanation": "JavaScript entered here will immediately run when your story is opened in a Web browser."
 		},
+		"storyResources": {
+			"copied": "Address Copied",
+			"copy": "Copy the Address of “{{name}}”",
+			"copyFailed": "The address couldn't be copied for you. It is: {{url}}",
+			"delete": "Delete “{{name}}”",
+			"deletePrompt": "Delete “{{name}}”? Anything that uses it will stop working.",
+			"dropHere": "Drop Files to Upload Them",
+			"explanation": "Drag images, scripts, and other files here to use them in this story. Anyone can see a file once it's uploaded. Click a file to copy its address.",
+			"loadFailed": "This story's resources couldn't be loaded ({{message}}).",
+			"loading": "Loading…",
+			"none": "This story doesn't have any resources yet.",
+			"problem": "Something went wrong with “{{name}}”: {{message}}",
+			"title": "Resources: {{storyName}}",
+			"tooLarge": "“{{name}}” is too large to upload. Files can be up to 25 MB.",
+			"tryAgain": "Try Again",
+			"upload": "Upload Files",
+			"uploading": "Uploading {{count}} file…",
+			"uploading_plural": "Uploading {{count}} files…"
+		},
 		"storySearch": {
 			"title": "Find and Replace",
 			"error": {
@@ -366,6 +385,7 @@
 				"goTo": "Go To",
 				"javaScript": "JavaScript",
 				"passageTags": "Passage Tags",
+				"resources": "Resources",
 				"snapToGrid": "Snap to Grid",
 				"startStoryHere": "Start Story Here",
 				"stylesheet": "Stylesheet",
@@ -444,12 +464,18 @@
 			"storyFormats": "Story Formats"
 		},
 		"build": {
+			"addressCopied": "Address Copied",
+			"addressInUse": "A different story is already published as “{{address}}”. Rename this story, or unpublish the other one, then try again.",
+			"copyAddress": "Copy Address",
 			"exportAsTwee": "Export As Twee",
 			"livePreview": "Live Preview",
 			"play": "Play",
 			"proof": "Proof",
+			"publishedToSite": "This story is published. Anyone can play it at:",
 			"publishToFile": "Publish to File",
-			"test": "Test"
+			"publishToSite": "Publish to Site",
+			"test": "Test",
+			"unpublish": "Unpublish"
 		}
 	},
 	"store": {

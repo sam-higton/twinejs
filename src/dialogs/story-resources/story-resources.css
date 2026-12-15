@@ -1,0 +1,149 @@
+.story-resources-window .story-resources {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--grid-size);
+	min-height: 0;
+	overflow-y: auto;
+	padding: var(--grid-size);
+	position: relative;
+}
+
+.story-resources-window .story-resources-file-input {
+	display: none;
+}
+
+.story-resources-window .story-resources p {
+	margin: 0;
+}
+
+.story-resources-window .story-resources-explanation,
+.story-resources-window .story-resources-empty {
+	color: var(--dark-gray);
+}
+
+.story-resources-window .story-resources-status:empty {
+	display: none;
+}
+
+.story-resources-window .story-resources-status p {
+	overflow-wrap: anywhere;
+}
+
+.story-resources-window .story-resources-problems {
+	margin: 0 0 var(--grid-size) 0;
+	padding-left: calc(var(--grid-size) * 2);
+}
+
+.story-resources-window .story-resources-list {
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--grid-size) / 2);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.story-resources-window .story-resources-list li {
+	align-items: center;
+	display: flex;
+	gap: calc(var(--grid-size) / 2);
+}
+
+.story-resources-window .story-resource {
+	align-items: center;
+	background: none;
+	border: 1px solid transparent;
+	border-radius: var(--corner-round);
+	color: inherit;
+	cursor: pointer;
+	display: flex;
+	flex: 1;
+	font: inherit;
+	gap: var(--grid-size);
+	min-width: 0;
+	padding: calc(var(--grid-size) / 2);
+	text-align: left;
+}
+
+.story-resources-window .story-resource:hover {
+	background: var(--light-blue-translucent);
+}
+
+.story-resources-window .story-resource:focus-visible {
+	border-color: var(--blue);
+	outline: none;
+}
+
+.story-resources-window .story-resource-thumbnail {
+	align-items: center;
+	background: var(--light-gray-translucent);
+	border-radius: var(--corner-round);
+	display: flex;
+	flex: 0 0 48px;
+	height: 48px;
+	justify-content: center;
+	overflow: hidden;
+}
+
+.story-resources-window .story-resource-thumbnail img {
+	height: 100%;
+	object-fit: contain;
+	width: 100%;
+}
+
+.story-resources-window .story-resource-details {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.story-resources-window .story-resource-name {
+	font-weight: bold;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.story-resources-window .story-resource-status {
+	align-items: center;
+	color: var(--dark-gray);
+	display: flex;
+	font-size: 85%;
+	gap: 4px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.story-resources-window .story-resource-status svg {
+	flex-shrink: 0;
+	height: 14px;
+	width: 14px;
+}
+
+.story-resources-window .story-resources.drop-target {
+	outline: 2px dashed var(--blue);
+	outline-offset: -4px;
+}
+
+/*
+Shown over the list while files are dragged over the window. It doesn't take
+pointer events, so that it can't interrupt the drag it's describing.
+*/
+
+.story-resources-window .story-resources-drop-message {
+	align-items: center;
+	background: var(--light-blue-translucent);
+	bottom: 0;
+	display: flex;
+	flex-direction: column;
+	font-weight: bold;
+	gap: var(--grid-size);
+	justify-content: center;
+	left: 0;
+	pointer-events: none;
+	position: absolute;
+	right: 0;
+	top: 0;
+}

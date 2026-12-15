@@ -103,6 +103,27 @@ export function objectUrl(key: string) {
 	return dataUrlPrefix + key.split('/').map(encodeSegment).join('/');
 }
 
+/**
+ * Keys that start with these are public: anyone can read them, at the URL
+ * `publicUrl()` returns, without being signed in. They can only be changed by
+ * someone who is, the same way as any other object.
+ */
+export const publicPrefixes = ['published/', 'resources/'];
+
+/**
+ * Returns the full URL that anyone can read a public object at. Throws an
+ * error if the key isn't a public one.
+ */
+export function publicUrl(key: string) {
+	if (!publicPrefixes.some(prefix => key.startsWith(prefix))) {
+		throw new Error(`"${key}" isn't public.`);
+	}
+
+	return (
+		window.location.origin + '/' + key.split('/').map(encodeSegment).join('/')
+	);
+}
+
 const storyKeyPrefix = 'stories/';
 const storyKeySuffix = '.twee';
 
@@ -305,10 +326,11 @@ export async function getObject(
  */
 export async function putObject(
 	key: string,
-	body: string,
+	body: string | Uint8Array,
 	options: PutObjectOptions = {}
 ): Promise<PutObjectResult> {
-	const bytes = new TextEncoder().encode(body);
+	const bytes =
+		typeof body === 'string' ? new TextEncoder().encode(body) : body;
 	const headers: Record<string, string> = {
 		'Content-Type': options.contentType ?? 'application/octet-stream',
 
