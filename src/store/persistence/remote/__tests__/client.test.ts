@@ -7,6 +7,7 @@ import {
 	getObject,
 	listObjects,
 	objectUrl,
+	publicUrl,
 	putObject,
 	RemoteStorageError,
 	SignedOutError,
@@ -108,6 +109,33 @@ describe('remote storage client', () => {
 			expect(objectUrl('stories/Ünïcödé ✓.twee')).toBe(
 				'/data/stories/%C3%9Cn%C3%AFc%C3%B6d%C3%A9%20%E2%9C%93.twee'
 			));
+	});
+
+	describe('publicUrl()', () => {
+		it('returns a full URL outside /data/ for published stories and resources', () => {
+			expect(publicUrl('published/my-story/index.html')).toBe(
+				`${window.location.origin}/published/my-story/index.html`
+			);
+			expect(publicUrl('resources/ABC-123/map.png')).toBe(
+				`${window.location.origin}/resources/ABC-123/map.png`
+			);
+		});
+
+		it('percent-encodes each segment of the key', () =>
+			expect(publicUrl('resources/ABC/a b?#%.png')).toBe(
+				`${window.location.origin}/resources/ABC/a%20b%3F%23%25.png`
+			));
+
+		it.each([
+			['prefs.json'],
+			['stories/A.twee'],
+			['publish-records/ABC.json'],
+			['published'],
+			['resourcesx/a.png'],
+			['']
+		])('throws an error for "%s", which is not public', key =>
+			expect(() => publicUrl(key)).toThrow()
+		);
 	});
 
 	describe('storyKey() and storyNameFromKey()', () => {
@@ -332,6 +360,23 @@ describe('remote storage client', () => {
 		beforeEach(() =>
 			fetchMock.mockResolvedValue(fakeResponse({headers: {ETag: '"new"'}}))
 		);
+
+		it('PUTs bytes exactly as they are, with their SHA-256 hash', async () => {
+			// Not valid UTF-8, as an image wouldn't be.
+
+			const bytes = new Uint8Array([0, 255, 137, 80, 78, 71, 13, 10, 254]);
+
+			await putObject('resources/ABC/a.png', bytes, {contentType: 'image/png'});
+
+			const [url, init] = fetchMock.mock.calls[0];
+
+			expect(url).toBe('/data/resources/ABC/a.png');
+			expect(Array.from(init.body as Uint8Array)).toEqual(Array.from(bytes));
+			expect(init.headers).toEqual({
+				'Content-Type': 'image/png',
+				'x-amz-content-sha256': createHash('sha256').update(bytes).digest('hex')
+			});
+		});
 
 		it('PUTs the body as UTF-8 with a SHA-256 hash of exactly those bytes', async () => {
 			expect(

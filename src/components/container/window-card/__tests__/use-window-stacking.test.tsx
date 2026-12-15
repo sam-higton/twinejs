@@ -73,4 +73,42 @@ describe('useWindowStacking()', () => {
 		rerender();
 		expect(result.current.raise).toBe(raise);
 	});
+
+	it('starts at a z-index it is given', () => {
+		const {result} = renderHook(() => useWindowStacking(3));
+
+		expect(result.current.zIndex).toBe(3);
+	});
+
+	it('keeps the order of instances that are given z-indexes, whatever order they are created in', () => {
+		const front = renderHook(() => useWindowStacking(100004));
+		const back = renderHook(() => useWindowStacking(100002));
+		const middle = renderHook(() => useWindowStacking(100003));
+
+		expect(front.result.current.zIndex).toBeGreaterThan(
+			middle.result.current.zIndex
+		);
+		expect(middle.result.current.zIndex).toBeGreaterThan(
+			back.result.current.zIndex
+		);
+	});
+
+	it('puts new instances above ones that were given a z-index', () => {
+		const given = renderHook(() => useWindowStacking(200000));
+		const created = renderHook(() => useWindowStacking());
+
+		expect(created.result.current.zIndex).toBeGreaterThan(
+			given.result.current.zIndex
+		);
+	});
+
+	it('can raise an instance that was given a z-index', () => {
+		const given = renderHook(() => useWindowStacking(300000));
+		const created = renderHook(() => useWindowStacking());
+
+		act(() => given.result.current.raise());
+		expect(given.result.current.zIndex).toBeGreaterThan(
+			created.result.current.zIndex
+		);
+	});
 });

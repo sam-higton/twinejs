@@ -3,6 +3,8 @@
 // - Lets signed-in visitors through, and sends everyone else to the login page.
 // - Handles signing in and out under /auth/.
 // - Maps /data/ requests onto the data bucket.
+// - Lets anyone read what's been made public: published stories under
+//   /published/ and their resources under /resources/.
 //
 // Credentials live in the associated CloudFront KeyValueStore under the key
 // `config`, as JSON: {user, salt, hash, secret}. See set-credentials.mjs.
@@ -171,12 +173,91 @@ function dataRequest(request) {
 	return request;
 }
 
+// /published/ and /resources/ are folders of the same name in the data
+// bucket, which anyone may read, signed in or not. They can only be changed
+// through /data/, which needs a session.
+
+function isPublic(uri) {
+	return uri.indexOf('/published/') === 0 || uri.indexOf('/resources/') === 0;
+}
+
+// Is every part of a path an ordinary name? Anything that could be read as
+// "the folder above", in any spelling, is refused, so that a public path can
+// never be made to refer to something outside its folder.
+
+function isPlainPath(uri) {
+	var segments = uri.split('/');
+
+	for (var i = 1; i < segments.length; i++) {
+		var segment;
+
+		try {
+			segment = decodeURIComponent(segments[i]);
+		} catch (error) {
+			return false;
+		}
+
+		// Only the very end of the path may be empty (a trailing slash).
+
+		if (segment === '' && i < segments.length - 1) {
+			return false;
+		}
+
+		if (segment === '.' || segment === '..' ||
+			segment.indexOf('/') !== -1 || segment.indexOf('\\') !== -1) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+function publicRequest(request) {
+	if (request.method !== 'GET' && request.method !== 'HEAD') {
+		return respond(405, 'Method Not Allowed');
+	}
+
+	if (!isPlainPath(request.uri)) {
+		return respond(400, 'Bad Request');
+	}
+
+	// As with /data/, a query string could ask S3 for something other than
+	// the current contents of the file.
+
+	request.querystring = {};
+
+	// A story published as `my-story` is the file published/my-story/index.html,
+	// and its address is /published/my-story, with or without a slash after it.
+
+	if (request.uri.indexOf('/published/') === 0) {
+		var name = request.uri.slice('/published/'.length);
+
+		if (name.charAt(name.length - 1) === '/') {
+			name = name.slice(0, -1);
+		}
+
+		if (name === '') {
+			return respond(404, 'Not Found');
+		}
+
+		if (name.indexOf('/') === -1) {
+			request.uri = '/published/' + name + '/index.html';
+		}
+	}
+
+	return request;
+}
+
 async function handler(event) {
 	var request = event.request;
 	var uri = request.uri;
 
 	if (uri === '/login.html') {
 		return request;
+	}
+
+	if (isPublic(uri)) {
+		return publicRequest(request);
 	}
 
 	if (uri === '/auth/logout') {

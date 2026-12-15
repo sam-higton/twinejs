@@ -16,6 +16,7 @@ import {Card} from '../card';
 import {useWindowStacking} from './use-window-stacking';
 import {
 	clampWindowRect,
+	fitWindowRect,
 	moveWindowRect,
 	resizeWindowRect,
 	WindowBounds,
@@ -23,6 +24,7 @@ import {
 	WindowRect,
 	WindowResizeEdge
 } from './window-geometry';
+import {WindowStateContext} from './window-state';
 import '../dialog-card/dialog-card.css';
 import './window-card.css';
 
@@ -55,6 +57,11 @@ export interface WindowCardProps {
 	 * front of others.
 	 */
 	onRaise?: () => void;
+	/**
+	 * Identifies the window to a `WindowStateContext`, if there is one, so that
+	 * it appears where it was the last time a window with this ID was used.
+	 */
+	stateId?: string;
 }
 
 const resizeEdges: WindowResizeEdge[] = ['e', 's', 'se', 'sw', 'w'];
@@ -94,10 +101,21 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 		headerDisplayLabel,
 		headerLabel,
 		onClose,
-		onRaise
+		onRaise,
+		stateId
 	} = props;
 	const container = React.useRef<HTMLDivElement>(null);
-	const [mode, setMode] = React.useState<WindowMode>(defaultMode);
+	const stateStore = React.useContext(WindowStateContext);
+
+	// Where the window was last time, if that's been remembered. This only
+	// matters when the window first appears.
+
+	const [savedState] = React.useState(() =>
+		stateId === undefined ? undefined : stateStore?.get(stateId)
+	);
+	const [mode, setMode] = React.useState<WindowMode>(
+		savedState?.mode ?? defaultMode
+	);
 	const [rect, setRect] = React.useState<WindowRect>();
 	const [dragging, setDragging] = React.useState(false);
 
@@ -111,7 +129,7 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 	// never animate towards where it's being dragged or resized to.
 
 	const [animating, setAnimating] = React.useState(false);
-	const {raise, zIndex} = useWindowStacking();
+	const {raise, zIndex} = useWindowStacking(savedState?.zIndex);
 	const {didCatch, ErrorBoundary, error} = useErrorBoundary();
 	const {t} = useTranslation();
 
@@ -145,10 +163,73 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 	React.useLayoutEffect(() => {
 		const bounds = getBounds();
 
-		setRect(clampWindowRect(defaultRect(bounds), bounds));
+		if (savedState) {
+			// If there's less space than there was--the page is now on a smaller
+			// screen, say--then where the window was might leave only a sliver of
+			// it showing, or put it under something else. Bring all of it into
+			// view. Otherwise, it goes exactly where it was.
+
+			const smaller =
+				savedState.bounds !== undefined &&
+				(bounds.height < savedState.bounds.height ||
+					bounds.width < savedState.bounds.width);
+
+			setRect(
+				smaller
+					? fitWindowRect(savedState.rect, bounds)
+					: clampWindowRect(savedState.rect, bounds)
+			);
+		} else {
+			setRect(clampWindowRect(defaultRect(bounds), bounds));
+		}
+
 		// The dependencies are intentionally empty. We only want the default the
 		// first time the window appears.
 	}, []);
+
+	// Remember where the window is, once it's settled there. While it's being
+	// dragged it changes constantly, and only where it ends up matters.
+
+	React.useEffect(() => {
+		if (stateId !== undefined && stateStore && rect && !dragging) {
+			stateStore.set(stateId, {mode, rect, zIndex, bounds: getBounds()});
+		}
+	}, [dragging, getBounds, mode, rect, stateId, stateStore, zIndex]);
+
+	// When windows are reset, go back to where we first appeared--entirely in
+	// view, even if that isn't quite the same place.
+
+	const latestDefaults = React.useRef({defaultMode, defaultRect});
+
+	latestDefaults.current = {defaultMode, defaultRect};
+
+	React.useEffect(
+		() =>
+			stateStore?.onReset(() => {
+				const bounds = getBounds();
+
+				endDrag.current?.();
+				setAnimating(true);
+				setMode(latestDefaults.current.defaultMode);
+				setRect(
+					fitWindowRect(latestDefaults.current.defaultRect(bounds), bounds)
+				);
+			}),
+		[getBounds, stateStore]
+	);
+
+	// A window that's closed should be in front when it's opened again, not
+	// wherever it was among the others. (This doesn't run when the page is
+	// closed or reloaded, where the layering should be kept.)
+
+	React.useEffect(
+		() => () => {
+			if (stateId !== undefined) {
+				stateStore?.forgetStacking(stateId);
+			}
+		},
+		[stateId, stateStore]
+	);
 
 	// Keep the window reachable if the space available shrinks.
 
@@ -161,10 +242,18 @@ export const WindowCard: React.FC<WindowCardProps> = props => {
 		return () => window.removeEventListener('resize', listener);
 	}, [getBounds]);
 
+	// Come to the front when we become the active window. The exception is
+	// when we first appear and have been put back where we were among the other
+	// windows, which is already right.
+
+	const keepStacking = React.useRef(savedState?.zIndex !== undefined);
+
 	React.useEffect(() => {
-		if (active) {
+		if (active && !keepStacking.current) {
 			raise();
 		}
+
+		keepStacking.current = false;
 	}, [active, raise]);
 
 	React.useEffect(() => {

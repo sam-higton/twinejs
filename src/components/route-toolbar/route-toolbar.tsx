@@ -8,18 +8,44 @@ import {BackButton} from './back-button';
 import './route-toolbar.css';
 
 export interface RouteToolbarProps {
+	/**
+	 * Position of the tab that's selected to begin with. If it's omitted, or
+	 * there's no such tab, it's the first one.
+	 */
+	defaultTabIndex?: number;
 	helpUrl?: string;
+	/**
+	 * Called with the position of a tab when the user selects it.
+	 */
+	onSelectTab?: (index: number) => void;
 	pinnedControls?: React.ReactNode;
 	tabs: Record<string, React.ReactNode>;
 }
 
 export const RouteToolbar: React.FC<RouteToolbarProps> = props => {
-	const {helpUrl = 'https://twinery.org/2guide', pinnedControls, tabs} = props;
+	const {
+		defaultTabIndex,
+		helpUrl = 'https://twinery.org/2guide',
+		onSelectTab,
+		pinnedControls,
+		tabs
+	} = props;
 	const {t} = useTranslation();
+	const defaultIndex =
+		defaultTabIndex !== undefined &&
+		Number.isInteger(defaultTabIndex) &&
+		defaultTabIndex >= 0 &&
+		defaultTabIndex < Object.keys(tabs).length
+			? defaultTabIndex
+			: 0;
 
 	return (
 		<div className="route-toolbar">
-			<Tabs selectedTabClassName="selected">
+			<Tabs
+				defaultIndex={defaultIndex}
+				onSelect={index => onSelectTab?.(index)}
+				selectedTabClassName="selected"
+			>
 				<div className="route-toolbar-top">
 					<BackButton />
 					<TabList className="route-toolbar-tablist">

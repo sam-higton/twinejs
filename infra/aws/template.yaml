@@ -2,7 +2,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   A private copy of the Twine web app: CloudFront in front of two private S3
   buckets (the app, and the stories it saves), with sign-in handled by a
-  CloudFront Function. Deploy with deploy.sh, which fills in the function code.
+  CloudFront Function. Stories that are published, and their resources, are
+  public. Deploy with deploy.sh, which fills in the function code.
 
 Parameters:
   DomainName:
@@ -14,6 +15,16 @@ Parameters:
   GitHubRepository:
     Type: String
     Description: The owner/name of the GitHub repository allowed to deploy the app.
+  GitHubOwnerId:
+    Type: String
+    AllowedPattern: '[0-9]+'
+    Description: >-
+      The numeric ID of the repository's owner, as shown by
+      https://api.github.com/repos/<owner>/<name> under owner.id.
+  GitHubRepositoryId:
+    Type: String
+    AllowedPattern: '[0-9]+'
+    Description: The numeric ID of the repository, shown as id at the same address.
   GitHubBranch:
     Type: String
     Default: develop
@@ -184,6 +195,60 @@ Resources:
             - continuation-token
             - encoding-type
 
+  # Published stories and their resources are public, and can be replaced at
+  # any moment. So that a new version is seen right away, CloudFront checks
+  # with S3 for a newer one if its copy is more than a second old, and browsers
+  # are told to check every time (which is cheap when nothing has changed).
+  # Nothing ever needs to be invalidated.
+  PublicCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub '${AWS::StackName}-public'
+        MinTTL: 0
+        DefaultTTL: 1
+        MaxTTL: 1
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig:
+            CookieBehavior: none
+          HeadersConfig:
+            HeaderBehavior: none
+          QueryStringsConfig:
+            QueryStringBehavior: none
+
+  PublicResponseHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-public'
+        # Resources can be used from anywhere, e.g. a story being tested on
+        # another site.
+        CorsConfig:
+          AccessControlAllowCredentials: false
+          AccessControlAllowHeaders:
+            Items: ['*']
+          AccessControlAllowMethods:
+            Items: [GET, HEAD]
+          AccessControlAllowOrigins:
+            Items: ['*']
+          OriginOverride: true
+        CustomHeadersConfig:
+          Items:
+            - Header: Cache-Control
+              Value: no-cache
+              Override: true
+        SecurityHeadersConfig:
+          ContentTypeOptions:
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: strict-origin-when-cross-origin
+            Override: false
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            Override: false
+
   Distribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -237,6 +302,28 @@ Resources:
             FunctionAssociations:
               - EventType: viewer-request
                 FunctionARN: !GetAtt AuthFunction.FunctionMetadata.FunctionARN
+          # Read-only, public views of two folders in the data bucket. Files
+          # get there through /data/, like everything else.
+          - PathPattern: /published/*
+            TargetOriginId: data
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: !Ref PublicCachePolicy
+            ResponseHeadersPolicyId: !Ref PublicResponseHeadersPolicy
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt AuthFunction.FunctionMetadata.FunctionARN
+          - PathPattern: /resources/*
+            TargetOriginId: data
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: !Ref PublicCachePolicy
+            ResponseHeadersPolicyId: !Ref PublicResponseHeadersPolicy
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt AuthFunction.FunctionMetadata.FunctionARN
 
   DnsRecordA:
     Type: AWS::Route53::RecordSet
@@ -285,10 +372,19 @@ Resources:
                 - !Ref GitHubOidcProvider
                 - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
             Action: sts:AssumeRoleWithWebIdentity
+            # GitHub identifies a workflow run as owner@id/name@id, where the
+            # IDs never change even if the owner or repository is renamed and
+            # the old name is taken by someone else. The second form is what
+            # it sent before it added the IDs.
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubRepository}:ref:refs/heads/${GitHubBranch}'
+                token.actions.githubusercontent.com:sub:
+                  - !Sub
+                    - 'repo:${Owner}@${GitHubOwnerId}/${Name}@${GitHubRepositoryId}:ref:refs/heads/${GitHubBranch}'
+                    - Owner: !Select [0, !Split ['/', !Ref GitHubRepository]]
+                      Name: !Select [1, !Split ['/', !Ref GitHubRepository]]
+                  - !Sub 'repo:${GitHubRepository}:ref:refs/heads/${GitHubBranch}'
       Policies:
         - PolicyName: deploy-site
           PolicyDocument:

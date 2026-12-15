@@ -109,6 +109,35 @@ fi
 # Put the sign-in function's code into the template.
 
 rendered="$(mktemp -t twine-template.XXXXXX)"
+# GitHub identifies a workflow run by the numeric IDs of the repository and its
+# owner as well as their names, so the role that deploys has to name them too.
+
+owner_id="${TWINE_GITHUB_OWNER_ID:-}"
+repository_id="${TWINE_GITHUB_REPOSITORY_ID:-}"
+
+if [[ -z "$owner_id" || -z "$repository_id" ]]; then
+	ids="$(curl -fsS "https://api.github.com/repos/$repository" 2>/dev/null |
+		node -e '
+			let text = "";
+			process.stdin.on("data", chunk => (text += chunk));
+			process.stdin.on("end", () => {
+				const repo = JSON.parse(text);
+				console.log(repo.owner.id + " " + repo.id);
+			});
+		' 2>/dev/null || true)"
+	owner_id="${ids%% *}"
+	repository_id="${ids##* }"
+fi
+
+if [[ ! "$owner_id" =~ ^[0-9]+$ || ! "$repository_id" =~ ^[0-9]+$ ]]; then
+	cat >&2 <<MESSAGE
+Couldn't look up the numeric IDs of $repository on GitHub (is it private?).
+Set TWINE_GITHUB_OWNER_ID and TWINE_GITHUB_REPOSITORY_ID. You can find them with:
+  gh api repos/$repository --jq '.owner.id, .id'
+MESSAGE
+	exit 1
+fi
+
 trap 'rm -f "$rendered"' EXIT
 node "$here/render-template.mjs" > "$rendered"
 
@@ -124,6 +153,8 @@ aws cloudformation deploy \
 		"DomainName=$domain" \
 		"HostedZoneId=$zone_id" \
 		"GitHubRepository=$repository" \
+		"GitHubOwnerId=$owner_id" \
+		"GitHubRepositoryId=$repository_id" \
 		"GitHubBranch=$branch" \
 		"CreateGitHubOidcProvider=$create_oidc"
 

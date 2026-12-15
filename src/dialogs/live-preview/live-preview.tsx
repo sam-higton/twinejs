@@ -7,11 +7,23 @@ import {ErrorMessage} from '../../components/error';
 import {setPref, usePrefsContext} from '../../store/prefs';
 import {storyWithId, useStoriesContext} from '../../store/stories';
 import {useLivePreview} from '../../store/use-live-preview';
+import {
+	emptyPreviewStorage,
+	moveHarloweSession,
+	PreviewStorage,
+	resumeHarloweSessionInDebugMode,
+	withPreviewStorage
+} from '../../util/preview';
 import {FloatingDialogComponent, useDialogsContext} from '../context';
 import {DialogComponentProps} from '../dialogs.types';
 import {PassageEditStack} from '../passage-edit';
 import {LivePreviewFrames} from './live-preview-frames';
 import './live-preview.css';
+
+/**
+ * The ID that the live preview's window is remembered by.
+ */
+export const livePreviewWindowStateId = 'live-preview';
 
 export interface LivePreviewDialogProps extends DialogComponentProps {
 	storyId: string;
@@ -24,7 +36,7 @@ const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 	const {stories} = useStoriesContext();
 	const story = storyWithId(stories, storyId);
 	const [followPassage, setFollowPassage] = React.useState(true);
-	const [reloadKey, setReloadKey] = React.useState(0);
+	const [restarts, setRestarts] = React.useState(0);
 	const {t} = useTranslation();
 
 	// The passage being edited is the first one in the story's editor stack, if
@@ -34,10 +46,68 @@ const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 		dialog =>
 			dialog.component === PassageEditStack && dialog.props?.storyId === storyId
 	)?.props?.passageIds?.[0];
+	const startId = followPassage ? editedPassageId : undefined;
 	const {error, html} = useLivePreview(story, {
-		startId: followPassage ? editedPassageId : undefined,
+		startId,
 		testTools: prefs.livePreviewTestTools
 	});
+
+	// Story formats keep track of where the player is, and what's happened so
+	// far, in browser storage, so that reloading the page doesn't lose it. The
+	// preview reloads every time the story is edited, so we hold on to what the
+	// story has stored and give it to each new version of the preview. That
+	// way, variables keep their values while the story is worked on.
+
+	const storage = React.useRef<PreviewStorage>(emptyPreviewStorage());
+	const [frame, setFrame] = React.useState<{html: string; key: number}>();
+
+	// What the effect below needs to know about, but shouldn't run because of.
+	// It should only run when there's something new to show.
+
+	const latest = React.useRef({startId, story});
+	const previousStartId = React.useRef<string>();
+
+	latest.current = {startId, story};
+
+	React.useEffect(() => {
+		if (html === undefined) {
+			return;
+		}
+
+		const {startId, story} = latest.current;
+		const startPassage = story.passages.find(({id}) => id === startId);
+		let frameHtml = html;
+
+		if (/^harlowe$/i.test(story.storyFormat)) {
+			// A story that's resuming ignores where it's been told to start. If
+			// we've asked for a particular passage, move the story on to it.
+
+			if (startPassage) {
+				storage.current = moveHarloweSession(
+					storage.current,
+					startPassage.name
+				);
+			}
+
+			frameHtml = resumeHarloweSessionInDebugMode(frameHtml);
+		} else if (startId !== previousStartId.current) {
+			// We don't know how to do that with other story formats, so the story
+			// has to start over when the passage it starts at changes.
+
+			storage.current = emptyPreviewStorage();
+		}
+
+		previousStartId.current = startId;
+		setFrame(frame => ({
+			html: withPreviewStorage(frameHtml, storage.current),
+			key: (frame?.key ?? -1) + 1
+		}));
+	}, [html, restarts]);
+
+	function handleRestart() {
+		storage.current = emptyPreviewStorage();
+		setRestarts(value => value + 1);
+	}
 
 	return (
 		<WindowLayer className="live-preview-dialog">
@@ -79,21 +149,23 @@ const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 							icon={<IconRefresh />}
 							iconOnly
 							label={t('dialogs.livePreview.restart')}
-							onClick={() => setReloadKey(value => value + 1)}
+							onClick={handleRestart}
 							tooltipPosition="bottom"
 						/>
 					</>
 				}
 				headerLabel={t('dialogs.livePreview.title', {storyName: story.name})}
 				onClose={onClose}
+				stateId={livePreviewWindowStateId}
 			>
 				{error ? (
 					<ErrorMessage>{error.message}</ErrorMessage>
 				) : (
-					html !== undefined && (
+					frame !== undefined && (
 						<LivePreviewFrames
-							html={html}
-							reloadKey={reloadKey}
+							html={frame.html}
+							onStorageChange={value => (storage.current = value)}
+							reloadKey={frame.key}
 							title={t('dialogs.livePreview.frameTitle', {
 								storyName: story.name
 							})}

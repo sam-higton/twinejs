@@ -8,9 +8,11 @@ import {
 	fakeStory,
 	StoryInspector
 } from '../../../../../test-util';
+import {isRemoteStorage} from '../../../../../util/storage-mode';
 import {StoryActions} from '../story-actions';
 
 jest.mock('../../../../../components/story/rename-story-button');
+jest.mock('../../../../../util/storage-mode');
 
 const TestStoryActions: React.FC = () => {
 	const {stories} = useStoriesContext();
@@ -19,6 +21,10 @@ const TestStoryActions: React.FC = () => {
 };
 
 describe('<StoryActions>', () => {
+	const isRemoteStorageMock = isRemoteStorage as jest.Mock;
+
+	beforeEach(() => isRemoteStorageMock.mockReturnValue(false));
+
 	async function renderComponent(contexts?: FakeStateProviderProps) {
 		const result = render(
 			<FakeStateProvider {...contexts}>
@@ -71,6 +77,28 @@ describe('<StoryActions>', () => {
 		await renderComponent();
 		expect(
 			screen.getByText('routes.storyEdit.toolbar.stylesheet')
+		).toBeInTheDocument();
+	});
+
+	it('displays a button to reset windows', async () => {
+		await renderComponent();
+		expect(
+			screen.getByText('routes.storyEdit.toolbar.resetWindows')
+		).toBeInTheDocument();
+	});
+
+	it("doesn't display a resources button if stories are kept in the browser", async () => {
+		await renderComponent();
+		expect(
+			screen.queryByText('routes.storyEdit.toolbar.resources')
+		).not.toBeInTheDocument();
+	});
+
+	it('displays a resources button if stories are kept online', async () => {
+		isRemoteStorageMock.mockReturnValue(true);
+		await renderComponent();
+		expect(
+			screen.getByText('routes.storyEdit.toolbar.resources')
 		).toBeInTheDocument();
 	});
 

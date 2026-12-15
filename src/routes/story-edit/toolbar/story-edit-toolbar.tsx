@@ -10,17 +10,28 @@ import {UndoRedoButtons} from './undo-redo-buttons';
 import {ZoomButtons} from './zoom-buttons';
 
 export interface StoryEditToolbarProps {
+	/**
+	 * Position of the tab that's selected to begin with.
+	 */
+	defaultTabIndex?: number;
 	getCenter: () => Point;
 	onOpenFuzzyFinder: () => void;
+	/**
+	 * Called with the position of a tab when the user selects it.
+	 */
+	onSelectTab?: (index: number) => void;
 	story: Story;
 }
 
 export const StoryEditToolbar: React.FC<StoryEditToolbarProps> = props => {
-	const {getCenter, onOpenFuzzyFinder, story} = props;
+	const {defaultTabIndex, getCenter, onOpenFuzzyFinder, onSelectTab, story} =
+		props;
 	const {t} = useTranslation();
 
 	return (
 		<RouteToolbar
+			defaultTabIndex={defaultTabIndex}
+			onSelectTab={onSelectTab}
 			pinnedControls={
 				<>
 					<ZoomButtons story={story} />

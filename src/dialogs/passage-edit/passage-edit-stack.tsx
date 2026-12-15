@@ -1,4 +1,6 @@
+import {IconGripVertical} from '@tabler/icons';
 import * as React from 'react';
+import {useTranslation} from 'react-i18next';
 import {
 	cascadedWindowRect,
 	clampWindowRect,
@@ -29,6 +31,7 @@ import {PassageEditContents} from './passage-edit-contents';
 import {
 	normalizePassageEditLayout,
 	PassageEditGroup,
+	passageEditWindowStateId,
 	selectedPassageId
 } from './passage-edit-groups';
 import {passageTabId, passageTabPanelId, PassageTabs} from './passage-tabs';
@@ -70,6 +73,7 @@ const InnerPassageEditStack: React.FC<PassageEditStackProps> = props => {
 	const {dialogs, dispatch} = useDialogsContext();
 	const {prefs} = usePrefsContext();
 	const {stories} = useStoriesContext();
+	const {t} = useTranslation();
 	const story = storyWithId(stories, storyId);
 	const layer = React.useRef<HTMLDivElement>(null);
 	const layout = React.useMemo(
@@ -227,33 +231,48 @@ const InnerPassageEditStack: React.FC<PassageEditStackProps> = props => {
 						active={group.id === layout.activeGroupId}
 						className="passage-edit-window"
 						defaultRect={bounds => defaultRect(group, bounds)}
+						stateId={passageEditWindowStateId(group.id)}
 						headerDisplayLabel={
-							<PassageTabs
-								draggedId={
-									drag?.groupId === group.id ? drag.passageId : undefined
-								}
-								dropIndex={
-									drag?.target?.groupId === group.id
-										? drag.target.index
-										: undefined
-								}
-								groupId={group.id}
-								onClose={(passage: Passage) =>
-									dispatch(removePassageEditors([passage.id]))
-								}
-								onSelect={(passage: Passage) => handleUse(passage.id)}
-								onTabPointerDown={(event, passage) =>
-									startTabDrag(
-										event,
-										passage.id,
-										group.id,
-										group.passageIds.length === 1
-									)
-								}
-								passages={tabs}
-								selectedId={selectedId}
-								tagColors={story.tagColors}
-							/>
+							<>
+								{/*
+								Tabs can fill the title bar, and dragging one of several
+								moves the tab instead of the window. This is somewhere that
+								always moves the window.
+								*/}
+								<span
+									aria-hidden
+									className="passage-edit-window-grip"
+									title={t('dialogs.passageEdit.moveWindow')}
+								>
+									<IconGripVertical />
+								</span>
+								<PassageTabs
+									draggedId={
+										drag?.groupId === group.id ? drag.passageId : undefined
+									}
+									dropIndex={
+										drag?.target?.groupId === group.id
+											? drag.target.index
+											: undefined
+									}
+									groupId={group.id}
+									onClose={(passage: Passage) =>
+										dispatch(removePassageEditors([passage.id]))
+									}
+									onSelect={(passage: Passage) => handleUse(passage.id)}
+									onTabPointerDown={(event, passage) =>
+										startTabDrag(
+											event,
+											passage.id,
+											group.id,
+											group.passageIds.length === 1
+										)
+									}
+									passages={tabs}
+									selectedId={selectedId}
+									tagColors={story.tagColors}
+								/>
+							</>
 						}
 						headerLabel={selected.name}
 						key={group.id}

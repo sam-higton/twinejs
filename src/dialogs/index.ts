@@ -9,6 +9,7 @@ export * from './passage-edit';
 export * from './passage-tags';
 export * from './story-import';
 export * from './story-javascript';
+export * from './story-resources';
 export * from './story-details';
 export * from './story-search';
 export * from './story-stylesheet';

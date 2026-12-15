@@ -2,6 +2,7 @@ import {
 	cascadedWindowRect,
 	cascadeOffset,
 	clampWindowRect,
+	fitWindowRect,
 	minVisibleWidth,
 	minWindowSize,
 	moveWindowRect,
@@ -277,4 +278,42 @@ describe('cascadedWindowRect', () => {
 		expect(cascadedWindowRect(narrowBounds, 1, 600)).toEqual(expected);
 		expect(cascadedWindowRect(narrowBounds, 5, 600)).toEqual(expected);
 	});
+});
+
+describe('fitWindowRect', () => {
+	it('returns a rect that fits inside bounds unchanged', () => {
+		const rect = {height: 300, left: 100, top: 50, width: 400};
+
+		expect(fitWindowRect(rect, bounds)).toEqual(rect);
+	});
+
+	it('moves a rect that sticks out past the right or bottom so that all of it is inside', () =>
+		expect(
+			fitWindowRect({height: 300, left: 900, top: 700, width: 400}, bounds)
+		).toEqual({height: 300, left: 600, top: 500, width: 400}));
+
+	it('moves a rect that sticks out past the left or top so that all of it is inside', () =>
+		expect(
+			fitWindowRect({height: 300, left: -50, top: -20, width: 400}, bounds)
+		).toEqual({height: 300, left: 0, top: 0, width: 400}));
+
+	it('moves a rect that is entirely outside so that all of it is inside', () =>
+		expect(
+			fitWindowRect({height: 300, left: 5000, top: 4000, width: 400}, bounds)
+		).toEqual({height: 300, left: 600, top: 500, width: 400}));
+
+	it('shrinks a rect that is bigger than the bounds to fill them', () =>
+		expect(
+			fitWindowRect({height: 2000, left: 300, top: 200, width: 3000}, bounds)
+		).toEqual({height: 800, left: 0, top: 0, width: 1000}));
+
+	it('enforces a minimum size', () =>
+		expect(
+			fitWindowRect({height: 10, left: 100, top: 50, width: 20}, bounds)
+		).toEqual({
+			height: minWindowSize.height,
+			left: 100,
+			top: 50,
+			width: minWindowSize.width
+		}));
 });

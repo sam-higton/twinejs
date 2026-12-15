@@ -367,6 +367,164 @@ test('the bucket itself can only be listed', async () => {
 	}
 });
 
+test('published stories and resources can be read without signing in', async () => {
+	const handler = loadHandler();
+
+	for (const method of ['GET', 'HEAD']) {
+		for (const uri of [
+			'/published/my-story/index.html',
+			'/resources/ABC-123/map.png',
+			'/resources/ABC-123/My%20Script.js'
+		]) {
+			const event = request(uri, {method});
+
+			assert.equal(await handler(event), event.request);
+			assert.equal(event.request.uri, uri);
+		}
+	}
+});
+
+test('public files can be read before credentials are set, and with a bad session', async () => {
+	for (const handler of [loadHandler(null), loadHandler()]) {
+		const event = request('/resources/ABC-123/map.png', {
+			cookies: {[cookieName]: '99999999999.forged'}
+		});
+
+		assert.equal(await handler(event), event.request);
+	}
+});
+
+test("a published story's address is its name, with or without a slash", async () => {
+	const handler = loadHandler();
+
+	for (const uri of [
+		'/published/my-story',
+		'/published/my-story/',
+		'/published/my-story/index.html'
+	]) {
+		const event = request(uri);
+
+		assert.equal(await handler(event), event.request);
+		assert.equal(event.request.uri, '/published/my-story/index.html');
+	}
+
+	const encoded = request('/published/caf%C3%A9');
+
+	await handler(encoded);
+	assert.equal(encoded.request.uri, '/published/caf%C3%A9/index.html');
+
+	// Other files in a published story's folder are left alone.
+
+	const other = request('/published/my-story/other.html');
+
+	await handler(other);
+	assert.equal(other.request.uri, '/published/my-story/other.html');
+
+	assert.equal((await handler(request('/published/'))).statusCode, 404);
+});
+
+test('public files can only be read, and only as they are now', async () => {
+	const handler = loadHandler();
+	const cookies = await sessionCookie(handler);
+
+	for (const uri of ['/published/my-story', '/resources/ABC-123/map.png']) {
+		for (const method of ['PUT', 'DELETE', 'POST', 'PATCH', 'OPTIONS']) {
+			// Signed in or not: changes go through /data/.
+
+			assert.equal((await handler(request(uri, {method}))).statusCode, 405);
+			assert.equal(
+				(await handler(request(uri, {cookies, method}))).statusCode,
+				405
+			);
+		}
+
+		const event = request(uri, {
+			querystring: {versionId: 'abc', acl: '', 'list-type': '2', prefix: 'stories/'}
+		});
+
+		await handler(event);
+		assert.deepEqual(event.request.querystring, {});
+	}
+});
+
+test('nothing else in the data bucket is public', async () => {
+	const handler = loadHandler();
+
+	// Paths that only look like the public ones are treated like any other
+	// page: they need a session, and go to the app's bucket, not the data one.
+
+	for (const uri of [
+		'/published',
+		'/resources',
+		'/publishedx/story',
+		'/resourcesx/a.png',
+		'/stories/A.twee',
+		'/prefs.json',
+		'/publish-records/ABC-123.json'
+	]) {
+		const response = await handler(request(uri));
+
+		assert.equal(response.statusCode, 302, uri);
+		assert.equal(response.headers.location.value, '/login.html');
+	}
+
+	for (const uri of [
+		'/data/published/my-story/index.html',
+		'/data/resources/ABC-123/map.png',
+		'/data/publish-records/ABC-123.json'
+	]) {
+		for (const method of ['GET', 'PUT', 'DELETE']) {
+			assert.equal((await handler(request(uri, {method}))).statusCode, 401);
+		}
+	}
+
+	// A public path can't be used to climb out of its folder, however it's
+	// spelled.
+
+	for (const uri of [
+		'/published/../stories/A.twee',
+		'/published/my-story/../../stories/A.twee',
+		'/resources/../prefs.json',
+		'/resources/%2e%2e/prefs.json',
+		'/resources/%2E%2E/prefs.json',
+		'/resources/.%2e/prefs.json',
+		'/resources/./prefs.json',
+		'/resources/..%2Fprefs.json',
+		'/resources/..%5Cprefs.json',
+		'/resources/a%2F..%2F..%2Fprefs.json',
+		'/resources//prefs.json',
+		'/published//index.html',
+		'/resources/%zz/a.png'
+	]) {
+		assert.equal((await handler(request(uri))).statusCode, 400, uri);
+	}
+
+	// Names that merely contain dots are fine.
+
+	for (const uri of ['/resources/ABC-123/a..b.png', '/resources/ABC-123/.hidden']) {
+		const event = request(uri);
+
+		assert.equal(await handler(event), event.request, uri);
+	}
+});
+
+test('public files are written through /data/ once signed in', async () => {
+	const handler = loadHandler();
+	const cookies = await sessionCookie(handler);
+
+	for (const [uri, key] of [
+		['/data/published/my-story/index.html', '/published/my-story/index.html'],
+		['/data/resources/ABC-123/map.png', '/resources/ABC-123/map.png']
+	]) {
+		for (const method of ['PUT', 'DELETE']) {
+			const event = request(uri, {cookies, method});
+
+			assert.equal(await handler(event), event.request);
+			assert.equal(event.request.uri, key);
+		}
+	}
+});
+
 test('the login page derives the same key as the credentials script', async () => {
 	const script = /<script>([\s\S]*)<\/script>/.exec(read('login.html'))[1];
 	const page = new Function(

@@ -18,8 +18,20 @@ DialogsContext.displayName = 'Dialogs';
 
 export const useDialogsContext = () => React.useContext(DialogsContext);
 
-export const DialogsContextProvider: React.FC = props => {
-	const [dialogs, dispatch] = useThunkReducer(reducer, []);
+export interface DialogsContextProviderProps {
+	/**
+	 * Dialogs that are open to begin with. Changing this later has no effect.
+	 */
+	initialDialogs?: DialogsState;
+}
+
+export const DialogsContextProvider: React.FC<
+	DialogsContextProviderProps
+> = props => {
+	const [dialogs, dispatch] = useThunkReducer(
+		reducer,
+		props.initialDialogs ?? []
+	);
 
 	return (
 		<DialogsContext.Provider value={{dispatch, dialogs}}>

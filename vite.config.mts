@@ -309,6 +309,103 @@ function hostedDevStorage(): Plugin {
 		}
 	}
 
+	// The real thing remembers the content type each file was saved with. We
+	// don't keep that, so for the files that are served publicly, where it
+	// matters, we go by the file's name.
+
+	const publicContentTypes: Record<string, string> = {
+		css: 'text/css; charset=utf-8',
+		gif: 'image/gif',
+		html: 'text/html; charset=utf-8',
+		jpeg: 'image/jpeg',
+		jpg: 'image/jpeg',
+		js: 'text/javascript; charset=utf-8',
+		mjs: 'text/javascript; charset=utf-8',
+		mp3: 'audio/mpeg',
+		ogg: 'audio/ogg',
+		png: 'image/png',
+		svg: 'image/svg+xml',
+		wav: 'audio/wav',
+		webp: 'image/webp'
+	};
+
+	/**
+	 * Serves /published/ and /resources/, which anyone can read without being
+	 * signed in. They're the folders of the same name in the data directory.
+	 * See infra/aws/auth-function.js for the real thing.
+	 */
+	async function handlePublic(
+		req: IncomingMessage,
+		res: ServerResponse,
+		pathname: string
+	) {
+		if (req.method !== 'GET' && req.method !== 'HEAD') {
+			return send(res, 405);
+		}
+
+		let segments: string[];
+
+		try {
+			segments = pathname.substring(1).split('/').map(decodeURIComponent);
+		} catch {
+			return send(res, 400);
+		}
+
+		// A published story's address is its folder, with or without a slash.
+
+		if (segments[0] === 'published') {
+			if (segments[segments.length - 1] === '') {
+				segments.pop();
+			}
+
+			if (segments.length === 2) {
+				segments.push('index.html');
+			}
+		}
+
+		if (
+			segments.some(
+				segment =>
+					segment === '.' ||
+					segment === '..' ||
+					segment.includes('/') ||
+					segment.includes('\\')
+			)
+		) {
+			return send(res, 400);
+		}
+
+		const filePath = filePathForKey(segments.join('/'));
+
+		if (!filePath || !(await exists(filePath))) {
+			return sendError(res, 404, 'NoSuchKey');
+		}
+
+		const body = await fs.readFile(filePath);
+		const etag = etagFor(body);
+		const headers = {
+			'Access-Control-Allow-Origin': '*',
+			'Cache-Control': 'no-cache',
+			ETag: etag
+		};
+
+		if (req.headers['if-none-match'] === etag) {
+			res.writeHead(304, headers);
+			res.end();
+			return;
+		}
+
+		res.writeHead(200, {
+			...headers,
+			'Content-Length': body.length,
+			'Content-Type':
+				publicContentTypes[path.extname(filePath).substring(1).toLowerCase()] ??
+				'application/octet-stream',
+			'X-Content-Type-Options': 'nosniff'
+		});
+		res.end(req.method === 'HEAD' ? undefined : body);
+	}
+
 	return {
 		name: 'twine:hosted-dev-storage',
 		apply: 'serve',
@@ -340,6 +437,13 @@ function hostedDevStorage(): Plugin {
 								'async () => { await fetch("/auth/login"); location.replace("/"); });</script>',
 							{'Content-Type': 'text/html; charset=utf-8'}
 						);
+					}
+
+					if (
+						pathname.startsWith('/published/') ||
+						pathname.startsWith('/resources/')
+					) {
+						return await handlePublic(req, res, pathname);
 					}
 
 					if (pathname !== '/data' && !pathname.startsWith('/data/')) {
