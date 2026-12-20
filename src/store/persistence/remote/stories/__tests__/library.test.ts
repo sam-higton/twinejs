@@ -1,5 +1,17 @@
 import {fakeStory} from '../../../../../test-util';
-import {ConflictError, getObject, putObject} from '../../client';
+import {
+	ConflictError,
+	getObject,
+	OfflineError,
+	putObject,
+	resetConnection
+} from '../../client';
+import {
+	createMemoryStore,
+	markOfflineCopyComplete,
+	offlineStore,
+	setOfflineStore
+} from '../../offline-store';
 import {
 	flushSaves,
 	getSaveStatus,
@@ -34,11 +46,15 @@ describe('remote storage story library', () => {
 		jest.spyOn(console, 'warn').mockReturnValue();
 		getObjectMock.mockResolvedValue(undefined);
 		putObjectMock.mockResolvedValue({etag: '"saved"'});
+		setOfflineStore(createMemoryStore());
+		resetConnection();
 	});
 
 	afterEach(() => {
 		resetLibrary();
 		resetSaveStatus();
+		setOfflineStore();
+		window.location.hash = '';
 	});
 
 	describe('loadLibrary()', () => {
@@ -273,6 +289,95 @@ describe('remote storage story library', () => {
 				})
 			);
 			expect(getSaveStatus().state).toBe('saved');
+		});
+	});
+
+	describe('without a connection', () => {
+		const offline = () => Promise.reject(new OfflineError('mock-error'));
+		const extras = {snapToGrid: false, tags: ['one']};
+
+		// Loads the library while online, so that there's an offline copy of it.
+
+		async function loadOnline(library: unknown) {
+			getObjectMock.mockResolvedValue({body: body(library), etag: '"loaded"'});
+			await loadLibrary();
+			await markOfflineCopyComplete();
+			resetLibrary();
+			getObjectMock.mockReset().mockImplementation(offline);
+		}
+
+		it('rejects if the library has never been loaded in this browser', async () => {
+			getObjectMock.mockImplementation(offline);
+			await expect(loadLibrary()).rejects.toBeInstanceOf(OfflineError);
+		});
+
+		it('loads the library as it was when last seen online', async () => {
+			await loadOnline({a: extras});
+			expect(await loadLibrary()).toEqual({a: extras});
+		});
+
+		it('keeps changes in the offline copy, and shows them the next time', async () => {
+			await loadOnline({a: extras});
+			putObjectMock.mockImplementation(offline);
+			await loadLibrary();
+			setLibraryEntry('b', {snapToGrid: true, tags: ['two']});
+			removeLibraryEntry('a');
+			await flushSaves();
+			expect(getSaveStatus().state).toBe('offline');
+			resetLibrary();
+			resetSaveStatus();
+			expect(await loadLibrary()).toEqual({
+				b: {snapToGrid: true, tags: ['two']}
+			});
+		});
+
+		it('saves the changes once there is a connection, to whatever is online by then', async () => {
+			await loadOnline({a: extras});
+			putObjectMock.mockImplementation(offline);
+			await loadLibrary();
+			setLibraryEntry('b', {snapToGrid: true, tags: ['two']});
+			await flushSaves();
+			resetLibrary();
+			resetSaveStatus();
+			resetConnection();
+
+			// Someone else has added a story in the meantime.
+
+			getObjectMock.mockReset().mockResolvedValue({
+				body: body({a: extras, c: extras}),
+				etag: '"newer"'
+			});
+			putObjectMock.mockReset().mockResolvedValue({etag: '"saved"'});
+			expect(await loadLibrary()).toEqual({
+				a: extras,
+				b: {snapToGrid: true, tags: ['two']},
+				c: extras
+			});
+			await flushSaves();
+			expect(putObjectMock.mock.calls).toEqual([
+				[
+					'library.json',
+					body({a: extras, c: extras, b: {snapToGrid: true, tags: ['two']}}),
+					{...jsonOptions, ifMatch: '"newer"'}
+				]
+			]);
+			expect(hasUnsavedChanges()).toBe(false);
+			expect(
+				(await offlineStore().get<{changes: unknown[]}>('library'))?.changes
+			).toEqual([]);
+		});
+
+		it('leaves saving changes to the tab that made them, in a tab that only shows a story', async () => {
+			await loadOnline({a: extras});
+			putObjectMock.mockImplementation(offline);
+			await loadLibrary();
+			removeLibraryEntry('a');
+			await flushSaves();
+			resetLibrary();
+			resetSaveStatus();
+			window.location.hash = '#/stories/abc/play';
+			expect(await loadLibrary()).toEqual({});
+			expect(hasUnsavedChanges()).toBe(false);
 		});
 	});
 });

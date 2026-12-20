@@ -3,6 +3,7 @@ import {Story} from '../../../../stories';
 import {storyToTwee} from '../../../../../util/twee';
 import {getObject, listObjects, SignedOutError} from '../../client';
 import {goToLogin} from '../../navigation';
+import {createMemoryStore, setOfflineStore} from '../../offline-store';
 import {remotePassageId} from '../ids';
 import {loadLibrary} from '../library';
 import {load} from '../load';
@@ -36,6 +37,7 @@ describe('stories remote storage load', () => {
 
 	beforeEach(() => {
 		jest.spyOn(console, 'warn').mockReturnValue();
+		setOfflineStore(createMemoryStore());
 		files = {};
 		story = fakeStory(3);
 		story.name = 'Mock Story';

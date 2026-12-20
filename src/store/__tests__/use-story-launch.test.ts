@@ -5,6 +5,7 @@ import {usePublishing} from '../use-publishing';
 import {isRemoteStorage} from '../../util/storage-mode';
 import {flushSaves} from '../persistence/remote/save-status';
 import {remotePassageId} from '../persistence/remote/stories/ids';
+import {flushLocalWrites} from '../persistence/remote/stories/story-files';
 import {useStoriesContext} from '../stories';
 import {fakeStory} from '../../test-util';
 
@@ -12,6 +13,7 @@ jest.mock('../use-publishing');
 jest.mock('../../util/is-electron');
 jest.mock('../../util/storage-mode');
 jest.mock('../persistence/remote/save-status');
+jest.mock('../persistence/remote/stories/story-files');
 jest.mock('../stories', () => ({
 	...jest.requireActual('../stories'),
 	useStoriesContext: jest.fn()
@@ -21,12 +23,14 @@ describe('useStoryLaunch', () => {
 	const isElectronRendererMock = isElectronRenderer as jest.Mock;
 	const usePublishingMock = usePublishing as jest.Mock;
 	const isRemoteStorageMock = isRemoteStorage as jest.Mock;
+	const flushLocalWritesMock = flushLocalWrites as jest.Mock;
 	const flushSavesMock = flushSaves as jest.Mock;
 	const useStoriesContextMock = useStoriesContext as jest.Mock;
 	let openSpy: jest.SpyInstance;
 
 	beforeEach(() => {
 		isRemoteStorageMock.mockReturnValue(false);
+		flushLocalWritesMock.mockResolvedValue(undefined);
 		flushSavesMock.mockResolvedValue(undefined);
 		useStoriesContextMock.mockReturnValue({dispatch: jest.fn(), stories: []});
 		usePublishingMock.mockReturnValue({
@@ -112,6 +116,27 @@ describe('useStoryLaunch', () => {
 				'http://localhost/#/stories/d674c58c-defa-4f70-b7a2-27742230c0fc/play'
 			);
 			expect(openSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it('puts the latest changes in the offline copy first, for when they could not be saved online', async () => {
+			const {result} = renderHook(() => useStoryLaunch());
+			const launched = result.current.playStory(story.id);
+			let finishCopying!: () => void;
+
+			flushLocalWritesMock.mockReturnValue(
+				new Promise<void>(resolve => (finishCopying = resolve))
+			);
+			expect(flushLocalWritesMock).not.toHaveBeenCalled();
+			finishSaving();
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(flushLocalWritesMock).toHaveBeenCalledTimes(1);
+			expect(tab.location.href).toBe('about:blank');
+			finishCopying();
+			await launched;
+			expect(tab.location.href).toBe(
+				'http://localhost/#/stories/d674c58c-defa-4f70-b7a2-27742230c0fc/play'
+			);
 		});
 
 		it('does the same when proofing a story', async () => {

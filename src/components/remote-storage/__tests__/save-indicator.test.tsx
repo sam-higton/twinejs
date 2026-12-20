@@ -1,8 +1,11 @@
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import {axe} from 'jest-axe';
 import * as React from 'react';
-import {openLogin} from '../../../store/persistence/remote/session';
+import {checkConnection} from '../../../store/persistence/remote/client';
+import {offlineStore} from '../../../store/persistence/remote/offline-store';
+import {openLogin, reloadApp} from '../../../store/persistence/remote/session';
 import {
+	flushSaves,
 	retrySaves,
 	SaveStatus,
 	useSaveStatus
@@ -10,20 +13,28 @@ import {
 import {isRemoteStorage} from '../../../util/storage-mode';
 import {SaveIndicator} from '../save-indicator';
 
+jest.mock('../../../store/persistence/remote/client');
+jest.mock('../../../store/persistence/remote/offline-store');
 jest.mock('../../../store/persistence/remote/save-status');
 jest.mock('../../../store/persistence/remote/session');
 jest.mock('../../../util/storage-mode');
 
 describe('<SaveIndicator>', () => {
 	const isRemoteStorageMock = isRemoteStorage as jest.Mock;
+	const checkConnectionMock = checkConnection as jest.Mock;
+	const flushSavesMock = flushSaves as jest.Mock;
+	const offlineStoreMock = offlineStore as jest.Mock;
 	const openLoginMock = openLogin as jest.Mock;
+	const reloadAppMock = reloadApp as jest.Mock;
 	const retrySavesMock = retrySaves as jest.Mock;
 	const useSaveStatusMock = useSaveStatus as jest.Mock;
 
 	async function renderComponent(status?: Partial<SaveStatus>) {
 		useSaveStatusMock.mockReturnValue({
 			conflicts: [],
+			connected: true,
 			state: 'idle',
+			updateAvailable: false,
 			...status
 		});
 
@@ -35,7 +46,11 @@ describe('<SaveIndicator>', () => {
 		return result;
 	}
 
-	beforeEach(() => isRemoteStorageMock.mockReturnValue(true));
+	beforeEach(() => {
+		isRemoteStorageMock.mockReturnValue(true);
+		flushSavesMock.mockResolvedValue(undefined);
+		offlineStoreMock.mockReturnValue({persistent: () => true});
+	});
 
 	it("renders nothing if the app doesn't keep its data in online storage", async () => {
 		isRemoteStorageMock.mockReturnValue(false);
@@ -73,6 +88,79 @@ describe('<SaveIndicator>', () => {
 		);
 		expect(retrySavesMock).toHaveBeenCalledTimes(1);
 		expect(openLoginMock).not.toHaveBeenCalled();
+	});
+
+	describe('without a connection', () => {
+		it.each([['idle'], ['saved']])(
+			'says so, with a button that looks for one, when the state is %s',
+			async state => {
+				await renderComponent({state, connected: false} as any);
+				fireEvent.click(
+					screen.getByRole('button', {name: 'components.saveIndicator.offline'})
+				);
+				expect(checkConnectionMock).toHaveBeenCalledTimes(1);
+				expect(
+					screen.queryByText('components.saveIndicator.saved')
+				).not.toBeInTheDocument();
+			}
+		);
+
+		it('says that changes are being kept on this device when some are waiting', async () => {
+			await renderComponent({state: 'offline', connected: false});
+			fireEvent.click(
+				screen.getByRole('button', {
+					name: 'components.saveIndicator.offlineChanges'
+				})
+			);
+			expect(checkConnectionMock).toHaveBeenCalledTimes(1);
+			expect(retrySavesMock).not.toHaveBeenCalled();
+		});
+
+		it("warns to keep the tab open if the browser isn't keeping an offline copy", async () => {
+			offlineStoreMock.mockReturnValue({persistent: () => false});
+			await renderComponent({state: 'offline', connected: false});
+			expect(
+				screen.getByRole('button', {
+					name: 'components.saveIndicator.offlineUnsaved'
+				})
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText('components.saveIndicator.offlineChanges')
+			).not.toBeInTheDocument();
+		});
+
+		it('is accessible', async () => {
+			const {container} = await renderComponent({
+				state: 'offline',
+				connected: false
+			});
+
+			expect(await axe(container)).toHaveNoViolations();
+		});
+	});
+
+	describe('when online storage has something newer', () => {
+		it('shows a button that saves what it can, then loads the app again', async () => {
+			await renderComponent({state: 'saved', updateAvailable: true});
+			fireEvent.click(
+				screen.getByRole('button', {
+					name: 'components.saveIndicator.updateAvailable'
+				})
+			);
+			expect(flushSavesMock).toHaveBeenCalledTimes(1);
+			await act(async () => Promise.resolve());
+			expect(reloadAppMock).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([['saving'], ['failed'], ['offline'], ['signedOut']])(
+			"doesn't offer that while the state is %s, since there are changes here to deal with first",
+			async state => {
+				await renderComponent({state, updateAvailable: true} as any);
+				expect(
+					screen.queryByText('components.saveIndicator.updateAvailable')
+				).not.toBeInTheDocument();
+			}
+		);
 	});
 
 	it('shows a button that opens the sign in page when the user is signed out', async () => {

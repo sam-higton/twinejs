@@ -82,9 +82,11 @@ describe('useSitePublishing', () => {
 			const {result, waitFor} = renderPublishingHook();
 
 			expect(result.current.publication).toBeUndefined();
+			expect(result.current.checked).toBe(false);
 			await waitFor(() =>
 				expect(result.current.publication).toEqual(publication('mock-story'))
 			);
+			expect(result.current.checked).toBe(true);
 			expect(getSitePublicationMock.mock.calls).toEqual([
 				[{ifid: 'mock-ifid'}]
 			]);
@@ -123,6 +125,19 @@ describe('useSitePublishing', () => {
 			const {result, waitFor} = renderPublishingHook();
 
 			await waitFor(() => expect(console.warn).toHaveBeenCalled());
+			expect(result.current.publication).toBeUndefined();
+
+			// It doesn't claim to know that the story isn't published.
+
+			expect(result.current.checked).toBe(false);
+		});
+
+		it('knows a story is unpublished once it has checked and found nothing', async () => {
+			getSitePublicationMock.mockResolvedValue(undefined);
+
+			const {result, waitFor} = renderPublishingHook();
+
+			await waitFor(() => expect(result.current.checked).toBe(true));
 			expect(result.current.publication).toBeUndefined();
 		});
 

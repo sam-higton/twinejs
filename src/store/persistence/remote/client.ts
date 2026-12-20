@@ -13,6 +13,7 @@ export const loginUrl = '/login.html';
 
 const dataUrlPrefix = '/data/';
 const logoutUrl = '/auth/logout';
+const sessionUrl = '/auth/session';
 
 /**
  * Thrown when a request is refused because the user isn't signed in (anymore).
@@ -46,6 +47,72 @@ export class RemoteStorageError extends Error {
 		super(message);
 		this.name = 'RemoteStorageError';
 	}
+}
+
+/**
+ * Thrown when online storage can't be reached at all: there's no connection,
+ * or it's too poor to get an answer.
+ */
+export class OfflineError extends RemoteStorageError {
+	constructor(message: string) {
+		super(message);
+		this.name = 'OfflineError';
+	}
+}
+
+let connected: boolean | undefined;
+const connectionListeners = new Set<(connected: boolean) => void>();
+
+/**
+ * Could online storage be reached the last time we tried? This is undefined
+ * until we've tried.
+ */
+export function isConnected() {
+	return connected;
+}
+
+function setConnected(value: boolean) {
+	if (connected === value) {
+		return;
+	}
+
+	connected = value;
+	connectionListeners.forEach(listener => listener(value));
+}
+
+/**
+ * Records that the browser says it has no connection, without us having to
+ * find out by failing at something.
+ */
+export function connectionLost() {
+	setConnected(false);
+}
+
+/**
+ * Calls a function whenever we find out that online storage can or can't be
+ * reached, when that's a change. Returns a function that stops this.
+ */
+export function subscribeToConnection(listener: (connected: boolean) => void) {
+	connectionListeners.add(listener);
+	return () => {
+		connectionListeners.delete(listener);
+	};
+}
+
+/**
+ * Forgets what we know about the connection. This is for tests.
+ */
+export function resetConnection() {
+	connected = undefined;
+	connectionListeners.clear();
+}
+
+export interface RequestOptions {
+	/**
+	 * Give up, as though there were no connection, if there's no answer after
+	 * this many milliseconds.
+	 */
+	timeout?: number;
 }
 
 export interface RemoteObjectInfo {
@@ -174,20 +241,39 @@ async function sha256Hex(bytes: Uint8Array) {
 		.join('');
 }
 
-async function request(url: string, init: RequestInit = {}) {
+async function request(
+	url: string,
+	init: RequestInit = {},
+	{timeout}: RequestOptions = {}
+) {
 	let response: Response;
+	const controller =
+		timeout !== undefined && typeof AbortController !== 'undefined'
+			? new AbortController()
+			: undefined;
+	const timer = controller
+		? window.setTimeout(() => controller.abort(), timeout)
+		: undefined;
 
 	try {
 		response = await fetch(url, {
 			cache: 'no-store',
 			credentials: 'same-origin',
-			...init
+			...init,
+			...(controller ? {signal: controller.signal} : {})
 		});
 	} catch (error) {
-		throw new RemoteStorageError(
+		setConnected(false);
+		throw new OfflineError(
 			`Couldn't reach online storage (${(error as Error).message}).`
 		);
+	} finally {
+		window.clearTimeout(timer);
 	}
+
+	// Any answer at all, even a refusal, means we're connected.
+
+	setConnected(true);
 
 	if (response.status === 401) {
 		throw new SignedOutError();
@@ -216,7 +302,10 @@ function parseDate(value: string | null | undefined) {
 /**
  * Lists all objects whose key starts with a prefix.
  */
-export async function listObjects(prefix: string): Promise<RemoteObjectInfo[]> {
+export async function listObjects(
+	prefix: string,
+	options?: RequestOptions
+): Promise<RemoteObjectInfo[]> {
 	const result: RemoteObjectInfo[] = [];
 	let continuationToken: string | undefined;
 
@@ -231,7 +320,7 @@ export async function listObjects(prefix: string): Promise<RemoteObjectInfo[]> {
 			params.set('continuation-token', continuationToken);
 		}
 
-		const response = await request(`${dataUrlPrefix}?${params}`);
+		const response = await request(`${dataUrlPrefix}?${params}`, {}, options);
 
 		if (!response.ok) {
 			throw failure(response, 'list files');
@@ -297,9 +386,10 @@ export async function listObjects(prefix: string): Promise<RemoteObjectInfo[]> {
  * Retrieves an object. If it doesn't exist, this resolves to undefined.
  */
 export async function getObject(
-	key: string
+	key: string,
+	options?: RequestOptions
 ): Promise<RemoteObject | undefined> {
-	const response = await request(objectUrl(key));
+	const response = await request(objectUrl(key), {}, options);
 
 	// Only a 404 means the object doesn't exist. Anything else, like a 403, is a
 	// problem with storage itself, and treating it as a missing object could
@@ -399,4 +489,20 @@ export async function endSession() {
 	if (!response.ok) {
 		throw failure(response, 'sign out');
 	}
+}
+
+/**
+ * Finds out whether online storage can be reached right now, and resolves to
+ * the answer. Anything waiting on `subscribeToConnection()` hears about it too.
+ */
+export async function checkConnection() {
+	try {
+		await request(sessionUrl, {}, {timeout: 10000});
+	} catch (error) {
+		// Being told we're signed out is still an answer.
+
+		return error instanceof SignedOutError;
+	}
+
+	return true;
 }

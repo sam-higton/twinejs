@@ -6,7 +6,9 @@ import {loadJsonFileSync, saveJsonFile} from './json-file';
  * that are related to the app build, e.g. things like folder locations.
  */
 export type AppPrefName =
+	| 'appMode'
 	| 'backupFolderPath'
+	| 'cloudSiteUrl'
 	| 'disableHardwareAcceleration'
 	| 'scratchFolderPath'
 	| 'scratchFileCleanupAge'
@@ -14,7 +16,9 @@ export type AppPrefName =
 	| 'tweeFolderPath';
 
 const prefNames: AppPrefName[] = [
+	'appMode',
 	'backupFolderPath',
+	'cloudSiteUrl',
 	'disableHardwareAcceleration',
 	'scratchFolderPath',
 	'scratchFileCleanupAge',

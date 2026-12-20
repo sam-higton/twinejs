@@ -29,10 +29,10 @@ if [[ ! -f "$build/index.html" ]]; then
 	exit 1
 fi
 
-# A hosted build has no service worker. If there's one here, this is the
-# ordinary web build, which would keep its data in the browser instead.
+# A hosted build says that it's one. If this doesn't, it's the ordinary web
+# build, which would keep its data in the browser instead.
 
-if [[ -f "$build/sw.js" ]]; then
+if [[ ! -f "$build/hosted-build.txt" ]]; then
 	echo "$build isn't a hosted build. Run 'npm run build:web:hosted'." >&2
 	exit 1
 fi
@@ -40,7 +40,9 @@ fi
 cp "$here/login.html" "$build/login.html"
 
 # Files under assets/ have a hash of their contents in their names, so they
-# can be cached forever. Everything else is checked for changes on each use.
+# can be cached forever. Everything else is checked for changes on each use,
+# including the service worker (sw.js) that lets the app load offline: a
+# browser that has the app keeps using its own copy until it sees a new one.
 # New assets go up before the pages that refer to them, and old ones are
 # removed last.
 
@@ -52,6 +54,6 @@ aws s3 sync "$build/assets" "s3://$bucket/assets" --delete \
 	--cache-control 'public, max-age=31536000, immutable' --no-progress
 
 aws cloudfront create-invalidation --distribution-id "$distribution" \
-	--paths '/' '/index.html' '/login.html' --query 'Invalidation.Id' --output text
+	--paths '/' '/index.html' '/login.html' '/sw.js' '/registerSW.js' --query 'Invalidation.Id' --output text
 
 echo "Published to s3://$bucket."

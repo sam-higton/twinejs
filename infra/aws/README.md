@@ -38,6 +38,44 @@ Published stories and resources are served from the same site as the app
 itself, so only publish stories and upload scripts that you trust: a script in
 one runs with the same standing in your browser as the app does.
 
+## Working offline
+
+Once you've opened the app in a browser while signed in, that browser can
+open it again without a connection:
+
+- The app itself is kept by a service worker, so the page loads.
+- Your stories and preferences are kept in the browser's own storage, as they
+  were when last loaded, along with any changes that haven't been saved online
+  yet.
+
+Changes you make offline are saved online when the connection comes back,
+whether or not you've closed the app in between. If a story was also changed
+somewhere else in the meantime, you're asked which version to keep, the same
+as when two computers edit a story at once. Publishing and Resources need a
+connection.
+
+The offline copy can be read by anyone who can use that browser, signed in or
+not. Signing out removes it, so sign out on a computer you share.
+
+## Using the desktop app with the site
+
+The desktop app asks how you want to use it the first time it opens:
+
+- **Sign in to a Twine site** shows this site in the app's window. Type the
+  site's address, then sign in as you would in a browser. Everything works as
+  it does in a browser, including working offline.
+- **Use standalone** keeps stories in files on the computer, the way the
+  desktop app always has. Nothing is kept online.
+
+The choice is remembered. To change it, choose _Use a Twine Site or
+Standalone..._ from the app menu. The two keep separate libraries; use
+Library > Archive and Library > Import to move stories between them.
+
+When it shows a site, the app treats it as an ordinary web page: the site
+can't reach files on the computer, and links to anywhere else open in your
+browser. The address must use HTTPS, except for a copy of the site running on
+your own computer.
+
 ## Setting up
 
 You need the AWS CLI signed in to an account with a Route 53 hosted zone for

@@ -4,7 +4,9 @@
 // IFID.
 
 import {Story} from '../../../stories';
-import {ConflictError, getObject, putObject} from '../client';
+import {ConflictError, getObject, putObject, RequestOptions} from '../client';
+import {loadOnline} from '../offline-load';
+import {isViewerTab, offlineStore} from '../offline-store';
 import {createSaver, Saver} from '../saver';
 
 export interface StoryExtras {
@@ -14,7 +16,19 @@ export interface StoryExtras {
 
 export type Library = Record<string, StoryExtras>;
 
+/**
+ * What's kept in the offline copy: the library as it was online when we last
+ * saw it, and changes that haven't been saved there yet.
+ */
+interface LocalLibrary {
+	body?: string;
+	changes: [string, StoryExtras | null][];
+	etag?: string;
+	exists: boolean;
+}
+
 const key = 'library.json';
+const localKey = 'library';
 let library: Library = {};
 let etag: string | undefined;
 let exists = false;
@@ -61,12 +75,31 @@ function parse(body: string): Library {
 	return result;
 }
 
-async function fetchLibrary() {
-	const object = await getObject(key);
+async function fetchLibrary(options?: RequestOptions) {
+	const object = await (options ? getObject(key, options) : getObject(key));
 
 	library = object ? parse(object.body) : {};
 	etag = object?.etag;
 	exists = !!object;
+}
+
+function remember() {
+	const value: LocalLibrary = {
+		etag,
+		exists,
+		body: JSON.stringify(library),
+		changes: Array.from(changes).map(([ifid, extras]) => [ifid, extras ?? null])
+	};
+
+	offlineStore().set(localKey, value);
+}
+
+function getSaver() {
+	if (!saver) {
+		saver = createSaver({run: save});
+	}
+
+	return saver;
 }
 
 function sameExtras(a: StoryExtras | undefined, b: StoryExtras | undefined) {
@@ -131,24 +164,51 @@ async function save() {
 			changes.delete(ifid);
 		}
 	}
+
+	remember();
 }
 
 function change(ifid: string, extras: StoryExtras | undefined) {
 	changes.set(ifid, extras);
-
-	if (!saver) {
-		saver = createSaver({run: save});
-	}
-
-	saver.schedule();
+	remember();
+	getSaver().schedule();
 }
 
 /**
- * Loads the library from online storage, and returns it.
+ * Loads the library from online storage, or from the offline copy if that
+ * can't be reached, and returns it. Changes that were made here but haven't
+ * been saved online yet are included, and will be saved soon.
  */
 export async function loadLibrary(): Promise<Library> {
-	await fetchLibrary();
-	return library;
+	const local = await offlineStore().get<LocalLibrary>(localKey);
+	const online = await loadOnline(fetchLibrary);
+
+	if (!online) {
+		library = local?.body !== undefined ? parse(local.body) : {};
+		etag = local?.etag;
+		exists = !!local?.exists;
+	}
+
+	const result = {...library};
+
+	if (local && Array.isArray(local.changes) && local.changes.length > 0) {
+		for (const [ifid, extras] of local.changes) {
+			changes.set(ifid, extras ?? undefined);
+
+			if (extras) {
+				result[ifid] = extras;
+			} else {
+				delete result[ifid];
+			}
+		}
+
+		if (!isViewerTab()) {
+			getSaver().schedule();
+		}
+	}
+
+	remember();
+	return result;
 }
 
 /**

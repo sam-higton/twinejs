@@ -3,6 +3,7 @@
 // for the UI.
 
 import * as React from 'react';
+import {isConnected, subscribeToConnection} from './client';
 
 /**
  * Overall state of saving to online storage:
@@ -12,12 +13,14 @@ import * as React from 'react';
  * - `saved`: everything has been saved
  * - `failed`: a save failed and will be retried when asked, or when something
  *   else changes
+ * - `offline`: there are changes that can't be saved until there's a
+ *   connection again
  * - `conflict`: something couldn't be saved because it was changed somewhere
  *   else, and the user needs to decide what to do
  * - `signedOut`: saves are being refused because the user is signed out
  */
 export type SaveState =
-	'idle' | 'saving' | 'saved' | 'failed' | 'conflict' | 'signedOut';
+	'idle' | 'saving' | 'saved' | 'failed' | 'offline' | 'conflict' | 'signedOut';
 
 /**
  * Something that couldn't be saved because it was changed somewhere else.
@@ -44,14 +47,29 @@ export interface SaveConflict {
 export interface SaveStatus {
 	conflicts: SaveConflict[];
 	/**
+	 * Can online storage be reached, as far as we know?
+	 */
+	connected: boolean;
+	/**
 	 * The most recent error, if state is `failed`.
 	 */
 	error?: Error;
 	state: SaveState;
+	/**
+	 * Has something changed in online storage that this copy of the app
+	 * doesn't have? The app needs to be loaded again to pick it up.
+	 */
+	updateAvailable: boolean;
 }
 
 export type SaverState =
-	'idle' | 'pending' | 'saving' | 'failed' | 'conflict' | 'signedOut';
+	| 'idle'
+	| 'pending'
+	| 'saving'
+	| 'failed'
+	| 'offline'
+	| 'conflict'
+	| 'signedOut';
 
 /**
  * What this module needs to know about a saver.
@@ -68,41 +86,67 @@ export interface StatusSource {
 const sources = new Set<StatusSource>();
 const listeners = new Set<(status: SaveStatus) => void>();
 let hasSaved = false;
-let status: SaveStatus = {conflicts: [], state: 'idle'};
+let updateAvailable = false;
+let stopWatchingConnection: (() => void) | undefined;
 
-function computeStatus(): SaveStatus {
-	const all = Array.from(sources);
-	const conflicts = all
-		.filter(source => source.state === 'conflict' && source.conflict)
-		.map(source => source.conflict!());
+const initialStatus = (): SaveStatus => ({
+	conflicts: [],
+	connected: true,
+	state: 'idle',
+	updateAvailable: false
+});
 
+let status = initialStatus();
+
+function computeState(
+	all: StatusSource[]
+): Pick<SaveStatus, 'error' | 'state'> {
 	if (all.some(source => source.state === 'conflict')) {
-		return {conflicts, state: 'conflict'};
+		return {state: 'conflict'};
 	}
 
 	if (all.some(source => source.state === 'signedOut')) {
-		return {conflicts, state: 'signedOut'};
+		return {state: 'signedOut'};
 	}
 
 	const failed = all.find(source => source.state === 'failed');
 
 	if (failed) {
-		return {conflicts, error: failed.error, state: 'failed'};
+		return {error: failed.error, state: 'failed'};
+	}
+
+	if (all.some(source => source.state === 'offline')) {
+		return {state: 'offline'};
 	}
 
 	if (
 		all.some(source => source.state === 'pending' || source.state === 'saving')
 	) {
-		return {conflicts, state: 'saving'};
+		return {state: 'saving'};
 	}
 
-	return {conflicts, state: hasSaved ? 'saved' : 'idle'};
+	return {state: hasSaved ? 'saved' : 'idle'};
+}
+
+function computeStatus(): SaveStatus {
+	const all = Array.from(sources);
+
+	return {
+		...computeState(all),
+		updateAvailable,
+		conflicts: all
+			.filter(source => source.state === 'conflict' && source.conflict)
+			.map(source => source.conflict!()),
+		connected: isConnected() !== false
+	};
 }
 
 function sameStatus(a: SaveStatus, b: SaveStatus) {
 	return (
 		a.state === b.state &&
 		a.error === b.error &&
+		a.connected === b.connected &&
+		a.updateAvailable === b.updateAvailable &&
 		a.conflicts.length === b.conflicts.length &&
 		a.conflicts.every(
 			(conflict, index) =>
@@ -120,6 +164,13 @@ function sameStatus(a: SaveStatus, b: SaveStatus) {
 export function saveStatusChanged(saved = false) {
 	if (saved) {
 		hasSaved = true;
+	}
+
+	// The status includes whether we're connected, so it changes when that
+	// does.
+
+	if (!stopWatchingConnection) {
+		stopWatchingConnection = subscribeToConnection(() => saveStatusChanged());
 	}
 
 	const newStatus = computeStatus();
@@ -200,13 +251,26 @@ export async function flushSaves() {
 
 /**
  * Tries again to save anything that failed to save, including because the
- * user was signed out. Conflicts aren't retried, because they need a decision
- * from the user.
+ * user was signed out or there was no connection. Conflicts aren't retried,
+ * because they need a decision from the user.
  */
 export function retrySaves() {
 	Array.from(sources)
-		.filter(source => source.state === 'failed' || source.state === 'signedOut')
+		.filter(
+			source =>
+				source.state === 'failed' ||
+				source.state === 'offline' ||
+				source.state === 'signedOut'
+		)
 		.forEach(source => source.retry());
+}
+
+/**
+ * Records whether online storage has something this copy of the app doesn't.
+ */
+export function setUpdateAvailable(value: boolean) {
+	updateAvailable = value;
+	saveStatusChanged();
 }
 
 /**
@@ -216,8 +280,10 @@ export function useSaveStatus() {
 	const [current, setCurrent] = React.useState(status);
 
 	React.useEffect(() => {
-		// Catch up on anything that changed before this effect ran.
+		// Catch up on anything that changed before this effect ran, including
+		// the connection, which nothing may have told us about yet.
 
+		saveStatusChanged();
 		setCurrent(status);
 		return subscribeToSaveStatus(setCurrent);
 	}, []);
@@ -232,5 +298,8 @@ export function resetSaveStatus() {
 	sources.clear();
 	listeners.clear();
 	hasSaved = false;
-	status = {conflicts: [], state: 'idle'};
+	updateAvailable = false;
+	stopWatchingConnection?.();
+	stopWatchingConnection = undefined;
+	status = initialStatus();
 }

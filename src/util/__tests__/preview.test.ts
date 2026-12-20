@@ -3,8 +3,10 @@ import {resolve} from 'path';
 import {fakeStory} from '../../test-util';
 import {
 	addPreviewSupport,
+	canMoveSugarCubeOn,
 	emptyPreviewStorage,
 	moveHarloweSession,
+	moveSugarCubeOn,
 	parsePreviewStorageMessage,
 	previewStorageMessageType,
 	previewStorageShim,
@@ -869,5 +871,230 @@ describe('resumeHarloweSessionInDebugMode', () => {
 		expect(result.length).toBe(
 			formatSource.length - '!Utils.options.debug&&'.length
 		);
+	});
+});
+
+describe('canMoveSugarCubeOn', () => {
+	it.each([
+		['SugarCube', '2.31.0'],
+		['SugarCube', '2.37.3'],
+		['sugarcube', '2.100.0'],
+		['SUGARCUBE', '2.31']
+	])('is true for %s %s', (name, version) =>
+		expect(canMoveSugarCubeOn(name, version)).toBe(true)
+	);
+
+	it.each([
+		['SugarCube', '2.30.9'],
+		['SugarCube', '2.4.0'],
+		['SugarCube', '1.0.35'],
+		['SugarCube', '3.0.0'],
+		['SugarCube', ''],
+		['SugarCube', 'mock-version'],
+		['Harlowe', '2.37.3'],
+		['SugarCube Plus', '2.37.3'],
+		['', '2.37.3']
+	])('is false for %s %s', (name, version) =>
+		expect(canMoveSugarCubeOn(name, version)).toBe(false)
+	);
+});
+
+describe('moveSugarCubeOn', () => {
+	const html = addPreviewSupport('<html><head><title>x</title></head></html>');
+
+	// What the story in the preview sees, with ways to play the part of
+	// SugarCube starting up.
+
+	function fakePage(sugarCube: any = fakeSugarCube('Start')) {
+		const listeners: Record<string, (() => void)[]> = {};
+		const jQueryListeners: Record<string, (() => void)[]> = {};
+		const fakeDocument = {
+			addEventListener: (name: string, listener: () => void) =>
+				(listeners[name] = [...(listeners[name] ?? []), listener])
+		};
+		const fakeWindow: any = {SugarCube: sugarCube};
+		const fire = (all: Record<string, (() => void)[]>, name: string) =>
+			(all[name] ?? []).forEach(listener => listener());
+
+		return {
+			fakeDocument,
+			fakeWindow,
+			sugarCube,
+			// The page finishes loading, by which time the story format has loaded
+			// jQuery.
+			load(withJQuery = true) {
+				if (withJQuery) {
+					fakeWindow.jQuery = (target: unknown) => {
+						expect(target).toBe(fakeDocument);
+						return {
+							one: (name: string, listener: () => void) =>
+								(jQueryListeners[name] = [
+									...(jQueryListeners[name] ?? []),
+									listener
+								])
+						};
+					};
+				}
+
+				fire(listeners, 'DOMContentLoaded');
+			},
+			// The story announces that it's started, the way SugarCube 2.37 does:
+			// with a DOM event, which jQuery listeners hear too.
+			storyReady() {
+				fire(listeners, ':storyready');
+				fire(jQueryListeners, ':storyready');
+			},
+			// The same, the way older versions do: only jQuery listeners hear it.
+			storyReadyInJQueryOnly() {
+				fire(jQueryListeners, ':storyready');
+			}
+		};
+	}
+
+	function fakeSugarCube(passage: string, passages = ['Start', 'Shop']) {
+		return {
+			Engine: {play: jest.fn()},
+			State: {passage},
+			Story: {has: (name: string) => passages.includes(name)}
+		};
+	}
+
+	// Runs the script that was added to HTML in a page.
+
+	function run(source: string, page: ReturnType<typeof fakePage>) {
+		const added = /<script data-twine-preview-start>(.*?)<\/script>/s.exec(
+			source
+		);
+
+		// eslint-disable-next-line no-new-func
+		new Function('window', 'document', added![1])(
+			page.fakeWindow,
+			page.fakeDocument
+		);
+	}
+
+	it('adds a script ahead of the rest of the preview support, and changes nothing else', () => {
+		const result = moveSugarCubeOn(html, 'Shop');
+		const added = /<script data-twine-preview-start>.*?<\/script>/s.exec(
+			result
+		)!;
+
+		expect(result.replace(added[0], '')).toBe(html);
+		expect(added.index).toBe(html.indexOf('<script data-twine-preview>'));
+	});
+
+	it('adds valid JavaScript', () => {
+		const added = /<script data-twine-preview-start>(.*?)<\/script>/s.exec(
+			moveSugarCubeOn(html, 'Shop')
+		)!;
+
+		expect(() => new Function(added[1])).not.toThrow();
+	});
+
+	it("leaves HTML that hasn't been through addPreviewSupport() alone", () =>
+		expect(moveSugarCubeOn('<html></html>', 'Shop')).toBe('<html></html>'));
+
+	it("has the story go to the passage once it's started, if it resumed somewhere else", () => {
+		const page = fakePage();
+
+		run(moveSugarCubeOn(html, 'Shop'), page);
+		page.load();
+		expect(page.sugarCube.Engine.play).not.toHaveBeenCalled();
+		page.storyReady();
+		expect(page.sugarCube.Engine.play.mock.calls).toEqual([['Shop']]);
+	});
+
+	it('does the same with versions of SugarCube that only announce starting through jQuery', () => {
+		const page = fakePage();
+
+		run(moveSugarCubeOn(html, 'Shop'), page);
+		page.load();
+		page.storyReadyInJQueryOnly();
+		expect(page.sugarCube.Engine.play.mock.calls).toEqual([['Shop']]);
+	});
+
+	it("does the same if jQuery isn't there to listen with", () => {
+		const page = fakePage();
+
+		run(moveSugarCubeOn(html, 'Shop'), page);
+		page.load(false);
+		page.storyReady();
+		expect(page.sugarCube.Engine.play.mock.calls).toEqual([['Shop']]);
+	});
+
+	it('leaves the story alone if it started at the passage', () => {
+		const page = fakePage(fakeSugarCube('Shop'));
+
+		run(moveSugarCubeOn(html, 'Shop'), page);
+		page.load();
+		page.storyReady();
+		expect(page.sugarCube.Engine.play).not.toHaveBeenCalled();
+	});
+
+	it("leaves the story alone if it doesn't have the passage", () => {
+		const page = fakePage();
+
+		run(moveSugarCubeOn(html, 'Nonexistent'), page);
+		page.load();
+		page.storyReady();
+		expect(page.sugarCube.Engine.play).not.toHaveBeenCalled();
+	});
+
+	it("only does it once, so the player isn't brought back later", () => {
+		const page = fakePage();
+
+		run(moveSugarCubeOn(html, 'Shop'), page);
+		page.load();
+		page.storyReady();
+		page.storyReady();
+		expect(page.sugarCube.Engine.play).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['nothing where SugarCube should be', undefined],
+		['an unexpected object', {State: {}}]
+	])("doesn't throw if there is %s", (_, sugarCube) => {
+		const page = fakePage(sugarCube);
+
+		run(moveSugarCubeOn(html, 'Shop'), page);
+		page.load();
+		expect(() => page.storyReady()).not.toThrow();
+	});
+
+	it("doesn't throw if the story fails to go to the passage", () => {
+		const page = fakePage();
+
+		page.sugarCube.Engine.play.mockImplementation(() => {
+			throw new Error('mock-error');
+		});
+		run(moveSugarCubeOn(html, 'Shop'), page);
+		page.load();
+		expect(() => page.storyReady()).not.toThrow();
+	});
+
+	it("can't be broken out of by a passage name", () => {
+		const name = `</script><script>alert('x')</script>"'\\\u2028&`;
+		const result = moveSugarCubeOn(html, name);
+		const doc = new DOMParser().parseFromString(result, 'text/html');
+		const page = fakePage(fakeSugarCube('Start', ['Start', name]));
+
+		// Nothing was added but our one script.
+
+		expect(doc.querySelectorAll('script').length).toBe(
+			new DOMParser()
+				.parseFromString(html, 'text/html')
+				.querySelectorAll('script').length + 1
+		);
+		expect(doc.body.textContent).not.toContain('alert');
+
+		// eslint-disable-next-line no-new-func
+		new Function(
+			'window',
+			'document',
+			doc.querySelector('script[data-twine-preview-start]')!.textContent!
+		)(page.fakeWindow, page.fakeDocument);
+		page.load();
+		page.storyReady();
+		expect(page.sugarCube.Engine.play.mock.calls).toEqual([[name]]);
 	});
 });

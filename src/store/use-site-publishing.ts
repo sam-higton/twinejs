@@ -18,6 +18,11 @@ export interface UseSitePublishingProps {
 	 */
 	busy: boolean;
 	/**
+	 * Have we found out whether the story is published? If not, either we're
+	 * still checking or online storage couldn't be reached.
+	 */
+	checked: boolean;
+	/**
 	 * Where the story is published right now. Undefined if it isn't, or if we
 	 * don't know yet.
 	 */
@@ -46,6 +51,7 @@ export function useSitePublishing(story?: {
 	const ifid = story?.ifid;
 	const name = story?.name;
 	const [publication, setPublication] = React.useState<SitePublication>();
+	const [checked, setChecked] = React.useState(false);
 	const [busy, setBusy] = React.useState(false);
 	const current = React.useRef({ifid, mounted: true});
 
@@ -64,6 +70,7 @@ export function useSitePublishing(story?: {
 		let cancelled = false;
 
 		setPublication(undefined);
+		setChecked(false);
 
 		if (!available || ifid === undefined) {
 			return;
@@ -73,6 +80,7 @@ export function useSitePublishing(story?: {
 			value => {
 				if (!cancelled) {
 					setPublication(value);
+					setChecked(true);
 				}
 			},
 			error =>
@@ -102,6 +110,7 @@ export function useSitePublishing(story?: {
 
 				if (isCurrent()) {
 					setPublication(result(value));
+					setChecked(true);
 				}
 
 				return value;
@@ -141,5 +150,5 @@ export function useSitePublishing(story?: {
 		);
 	}, [available, ifid, run]);
 
-	return {available, busy, publication, publish, unpublish};
+	return {available, busy, checked, publication, publish, unpublish};
 }

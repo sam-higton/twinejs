@@ -120,9 +120,13 @@
 			"failed": "Not Saved. Retry",
 			"keepMine": "Keep Mine",
 			"loadTheirs": "Load Their Version",
+			"offline": "Offline",
+			"offlineChanges": "Offline. Changes Kept on This Device",
+			"offlineUnsaved": "Offline. Keep This Tab Open",
 			"saved": "Saved",
 			"saving": "Saving…",
-			"signedOut": "Sign In Again"
+			"signedOut": "Sign In Again",
+			"updateAvailable": "Newer Version Online. Reload"
 		},
 		"storageQuota": {
 			"freeSpace": "{{percent}}% space available"
@@ -350,6 +354,7 @@
 		},
 		"menuBar": {
 			"checkForUpdates": "Check for Updates...",
+			"chooseMode": "Use a Twine Site or Standalone...",
 			"disableHardwareAcceleration": "Disable Hardware Acceleration",
 			"edit": "Edit",
 			"setStoryLibraryFolder": "Set Story Library Folder...",
@@ -366,6 +371,28 @@
 			"relaunchNow": "Relaunch Now"
 		},
 		"scratchDirectoryName": "Scratch",
+		"site": {
+			"leave": "Leave Anyway",
+			"stay": "Stay",
+			"unsavedDetail": "They may be lost if you leave now.",
+			"unsavedMessage": "Some changes haven't been saved online."
+		},
+		"start": {
+			"changeLater": "You can change this later from the Twine menu.",
+			"couldntReach": "Twine couldn't open {{site}}. Check the address and your connection.",
+			"failed": "Something went wrong. Try again.",
+			"invalidAddress": "Enter the address of a Twine site, like twine.example.com.",
+			"siteAddressLabel": "Site address",
+			"siteAddressPlaceholder": "twine.example.com",
+			"siteButton": "Continue to Sign In",
+			"siteDescription": "Your stories are kept online, so they follow you between computers. You sign in on the next screen.",
+			"siteHeading": "Sign in to a Twine site",
+			"standaloneButton": "Use Standalone",
+			"standaloneDescription": "Your stories are kept in files on this computer. Nothing is kept online.",
+			"standaloneHeading": "Use standalone",
+			"title": "How do you want to use Twine?",
+			"windowTitle": "Twine"
+		},
 		"storiesDirectoryName": "Stories",
 		"tweeDirectoryName": "Twee",
 		"updateCheck": {
@@ -461,7 +488,7 @@
 			"reportBug": "Report a Bug",
 			"signOut": "Sign Out",
 			"signOutFailed": "You couldn't be signed out. Check your internet connection and try again.",
-			"signOutUnsaved": "Some changes couldn't be saved, and will be lost if you sign out. Sign out anyway?",
+			"signOutUnsaved": "Some changes haven't been saved online, and will be lost if you sign out. Sign out anyway?",
 			"storyFormats": "Story Formats"
 		},
 		"build": {
@@ -470,9 +497,12 @@
 			"copyAddress": "Copy Address",
 			"exportAsTwee": "Export As Twee",
 			"livePreview": "Live Preview",
+			"notPublishedToSite": "This story isn't published to the site.",
 			"play": "Play",
 			"proof": "Proof",
+			"publishAgain": "Publish Again",
 			"publishedToSite": "This story is published. Anyone can play it at:",
+			"publishNow": "Publish",
 			"publishToFile": "Publish to File",
 			"publishToSite": "Publish to Site",
 			"test": "Test",

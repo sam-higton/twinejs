@@ -1,16 +1,15 @@
 import * as React from 'react';
-import {
-	hasUnsavedChanges,
-	retrySaves
-} from '../../store/persistence/remote/save-status';
+import {startSync, wouldLoseChanges} from '../../store/persistence/remote/sync';
 import {isRemoteStorage} from '../../util/storage-mode';
 
 /**
  * Renders nothing, but when the app keeps its data in online storage:
  *
- * - warns the user if they try to leave while there are unsaved changes
+ * - warns the user if they try to leave while there are changes that would
+ *   be lost
  * - tries saving again when the user comes back to the window, in case what
  *   was wrong has been fixed (like signing in again in another tab)
+ * - saves changes made without a connection once there's one again
  */
 export const RemoteStorageGuard: React.FC = () => {
 	React.useEffect(() => {
@@ -19,7 +18,7 @@ export const RemoteStorageGuard: React.FC = () => {
 		}
 
 		function handleBeforeUnload(event: BeforeUnloadEvent) {
-			if (hasUnsavedChanges()) {
+			if (wouldLoseChanges()) {
 				event.preventDefault();
 
 				// Some browsers need this instead of preventDefault().
@@ -28,15 +27,12 @@ export const RemoteStorageGuard: React.FC = () => {
 			}
 		}
 
-		function handleFocus() {
-			retrySaves();
-		}
+		const stopSync = startSync();
 
 		window.addEventListener('beforeunload', handleBeforeUnload);
-		window.addEventListener('focus', handleFocus);
 		return () => {
+			stopSync();
 			window.removeEventListener('beforeunload', handleBeforeUnload);
-			window.removeEventListener('focus', handleFocus);
 		};
 	}, []);
 

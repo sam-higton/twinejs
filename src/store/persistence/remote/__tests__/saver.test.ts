@@ -1,11 +1,19 @@
 import {act, renderHook} from '@testing-library/react-hooks';
-import {ConflictError, SignedOutError} from '../client';
+import {
+	checkConnection,
+	ConflictError,
+	connectionLost,
+	OfflineError,
+	resetConnection,
+	SignedOutError
+} from '../client';
 import {
 	flushSaves,
 	getSaveStatus,
 	hasUnsavedChanges,
 	resetSaveStatus,
 	retrySaves,
+	setUpdateAvailable,
 	subscribeToSaveStatus,
 	useSaveStatus
 } from '../save-status';
@@ -33,12 +41,14 @@ describe('remote storage savers and save status', () => {
 
 	afterEach(() => {
 		resetSaveStatus();
+		resetConnection();
+		delete (globalThis as any).fetch;
 		jest.useRealTimers();
 	});
 
 	it('starts out idle with nothing unsaved', () => {
 		createSaver({run: jest.fn()});
-		expect(getSaveStatus()).toEqual({conflicts: [], state: 'idle'});
+		expect(getSaveStatus()).toMatchObject({conflicts: [], state: 'idle'});
 		expect(hasUnsavedChanges()).toBe(false);
 	});
 
@@ -195,7 +205,11 @@ describe('remote storage savers and save status', () => {
 
 			saver.schedule();
 			await flushSaves();
-			expect(getSaveStatus()).toEqual({error, conflicts: [], state: 'failed'});
+			expect(getSaveStatus()).toMatchObject({
+				error,
+				conflicts: [],
+				state: 'failed'
+			});
 			expect(hasUnsavedChanges()).toBe(true);
 		});
 
@@ -284,7 +298,7 @@ describe('remote storage savers and save status', () => {
 
 			saver.schedule();
 			await flushSaves();
-			expect(getSaveStatus()).toEqual({
+			expect(getSaveStatus()).toMatchObject({
 				conflicts: [conflict],
 				state: 'conflict'
 			});
@@ -304,7 +318,7 @@ describe('remote storage savers and save status', () => {
 			saver.retry();
 			await flushSaves();
 			expect(run).toHaveBeenCalledTimes(2);
-			expect(getSaveStatus()).toEqual({conflicts: [], state: 'saved'});
+			expect(getSaveStatus()).toMatchObject({conflicts: [], state: 'saved'});
 		});
 
 		it('treats it as an ordinary failure if the saver has no way to resolve conflicts', async () => {
@@ -386,6 +400,103 @@ describe('remote storage savers and save status', () => {
 		});
 	});
 
+	describe("when a run can't reach online storage", () => {
+		const offline = () => Promise.reject(new OfflineError('mock-error'));
+
+		it('reports that changes are waiting for a connection', async () => {
+			const saver = createSaver({run: offline});
+
+			saver.schedule();
+			await flushSaves();
+			expect(getSaveStatus().state).toBe('offline');
+			expect(hasUnsavedChanges()).toBe(true);
+			expect(console.warn).not.toHaveBeenCalled();
+		});
+
+		it("doesn't keep trying on every change while there's no connection", async () => {
+			const run = jest.fn<Promise<void>, []>(offline);
+			const saver = createSaver({run});
+
+			saver.schedule();
+			await flushSaves();
+			connectionLost();
+			saver.schedule();
+			jest.advanceTimersByTime(60000);
+			await flushSaves();
+			expect(run).toHaveBeenCalledTimes(1);
+			expect(getSaveStatus().state).toBe('offline');
+			expect(hasUnsavedChanges()).toBe(true);
+		});
+
+		it('saves once asked to try again, including changes made meanwhile', async () => {
+			const run = jest.fn<Promise<void>, []>(offline);
+			const saver = createSaver({run});
+
+			saver.schedule();
+			await flushSaves();
+			connectionLost();
+			saver.schedule();
+			run.mockImplementation(() => Promise.resolve());
+			retrySaves();
+			await flushSaves();
+			expect(run).toHaveBeenCalledTimes(2);
+			expect(getSaveStatus().state).toBe('saved');
+			expect(hasUnsavedChanges()).toBe(false);
+		});
+
+		it('takes second place to a conflict, being signed out, or a failure', async () => {
+			createSaver({run: offline}).schedule();
+			await flushSaves();
+			expect(getSaveStatus().state).toBe('offline');
+
+			const failing = createSaver({run: () => Promise.reject(new Error())});
+
+			failing.schedule();
+			await flushSaves();
+			expect(getSaveStatus().state).toBe('failed');
+		});
+	});
+
+	describe('the connection in the save status', () => {
+		it("is taken to be there until we find out it isn't", async () => {
+			createSaver({run: jest.fn()});
+			expect(getSaveStatus().connected).toBe(true);
+			connectionLost();
+			expect(getSaveStatus().connected).toBe(false);
+			expect(getSaveStatus().state).toBe('idle');
+		});
+
+		it('tells listeners when it comes and goes', async () => {
+			const listener = jest.fn();
+
+			createSaver({run: jest.fn()});
+			subscribeToSaveStatus(listener);
+			connectionLost();
+			expect(listener.mock.calls).toEqual([
+				[expect.objectContaining({connected: false})]
+			]);
+			(globalThis as any).fetch = jest.fn(async () => ({status: 204}));
+			await checkConnection();
+			expect(listener.mock.calls[1]).toEqual([
+				expect.objectContaining({connected: true})
+			]);
+		});
+	});
+
+	describe('setUpdateAvailable()', () => {
+		it('records whether online storage has something newer', () => {
+			const listener = jest.fn();
+
+			expect(getSaveStatus().updateAvailable).toBe(false);
+			subscribeToSaveStatus(listener);
+			setUpdateAvailable(true);
+			expect(getSaveStatus().updateAvailable).toBe(true);
+			expect(listener).toHaveBeenCalledTimes(1);
+			setUpdateAvailable(true);
+			expect(listener).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('subscribeToSaveStatus()', () => {
 		it('calls the listener when the status changes, until unsubscribed', async () => {
 			const listener = jest.fn();
@@ -394,14 +505,18 @@ describe('remote storage savers and save status', () => {
 
 			expect(listener).not.toHaveBeenCalled();
 			saver.schedule();
-			expect(listener.mock.calls).toEqual([[{conflicts: [], state: 'saving'}]]);
+			expect(listener.mock.calls).toEqual([
+				[expect.objectContaining({conflicts: [], state: 'saving'})]
+			]);
 
 			// Nothing changes as far as listeners are concerned.
 
 			saver.schedule();
 			expect(listener).toHaveBeenCalledTimes(1);
 			await flushSaves();
-			expect(listener.mock.calls[1]).toEqual([{conflicts: [], state: 'saved'}]);
+			expect(listener.mock.calls[1]).toEqual([
+				expect.objectContaining({conflicts: [], state: 'saved'})
+			]);
 			expect(listener).toHaveBeenCalledTimes(2);
 			unsubscribe();
 			saver.schedule();

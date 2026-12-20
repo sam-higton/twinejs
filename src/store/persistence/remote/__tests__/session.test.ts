@@ -1,6 +1,13 @@
 import {endSession, SignedOutError} from '../client';
 import {handleLoadError} from '../load-error';
 import {goToLogin, openLogin} from '../navigation';
+import {
+	createMemoryStore,
+	hasOfflineCopy,
+	markOfflineCopyComplete,
+	offlineStore,
+	setOfflineStore
+} from '../offline-store';
 import {flushSaves, hasUnsavedChanges} from '../save-status';
 import {signOut} from '../session';
 
@@ -24,7 +31,10 @@ describe('remote storage session', () => {
 		endSessionMock.mockResolvedValue(undefined);
 		flushSavesMock.mockResolvedValue(undefined);
 		hasUnsavedChangesMock.mockReturnValue(false);
+		setOfflineStore(createMemoryStore());
 	});
+
+	afterEach(() => setOfflineStore());
 
 	it('openLogin() opens the sign in page in a new tab', () => {
 		const open = jest.spyOn(window, 'open').mockReturnValue(null);
@@ -47,6 +57,29 @@ describe('remote storage session', () => {
 			goToLoginMock.mockImplementation(() => events.push('go'));
 			await signOut();
 			expect(events).toEqual(['flush', 'end', 'go']);
+		});
+
+		it("removes the offline copy of the user's work from the browser", async () => {
+			await markOfflineCopyComplete();
+			await offlineStore().set('story:mock', {name: 'Mock Story'});
+			await signOut();
+			expect(await offlineStore().entries('')).toEqual([]);
+			expect(await hasOfflineCopy()).toBe(false);
+		});
+
+		it("keeps the offline copy if the session couldn't be ended", async () => {
+			await offlineStore().set('story:mock', {name: 'Mock Story'});
+			endSessionMock.mockRejectedValue(new Error('mock-error'));
+			await expect(signOut()).rejects.toThrow('mock-error');
+			expect(await offlineStore().get('story:mock')).not.toBeUndefined();
+			expect(goToLoginMock).not.toHaveBeenCalled();
+		});
+
+		it('keeps the offline copy if the user decides not to sign out', async () => {
+			await offlineStore().set('story:mock', {name: 'Mock Story'});
+			hasUnsavedChangesMock.mockReturnValue(true);
+			await signOut(() => false);
+			expect(await offlineStore().get('story:mock')).not.toBeUndefined();
 		});
 
 		it("asks before going ahead if some changes couldn't be saved", async () => {

@@ -4,12 +4,16 @@ import {
 	chooseStoryDirectoryPath,
 	revealStoryDirectory
 } from '../story-directory';
+import {getActiveAppMode} from '../app-mode';
 import {getAppPref} from '../app-prefs';
+import {showStartWindow} from '../start-window';
 import {toggleHardwareAcceleration} from '../hardware-acceleration';
 import {revealTweeDirectory} from '../twee-file';
 
 jest.mock('electron');
+jest.mock('../app-mode');
 jest.mock('../app-prefs');
+jest.mock('../start-window');
 jest.mock('../hardware-acceleration');
 jest.mock('../story-directory');
 jest.mock('../twee-file');
@@ -25,7 +29,9 @@ function hasItemWithRole(menu: MenuItemConstructorOptions, roleName: string) {
 
 describe('initMenuBar', () => {
 	const chooseStoryDirectoryPathMock = chooseStoryDirectoryPath as jest.Mock;
+	const getActiveAppModeMock = getActiveAppMode as jest.Mock;
 	const getAppPrefMock = getAppPref as jest.Mock;
+	const showStartWindowMock = showStartWindow as jest.Mock;
 	const toggleHardwareAccelerationMock =
 		toggleHardwareAcceleration as jest.Mock;
 	let openDevToolsMock: jest.Mock;
@@ -35,6 +41,7 @@ describe('initMenuBar', () => {
 	let setApplicationMenuSpy: jest.SpyInstance;
 
 	beforeEach(() => {
+		getActiveAppModeMock.mockReturnValue('standalone');
 		getAppPrefMock.mockImplementation((name: string) => {
 			if (name === 'disableHardwareAcceleration') {
 				return undefined;
@@ -405,5 +412,76 @@ describe('initMenuBar', () => {
 				});
 			});
 		});
+	});
+
+	describe.each([
+		['darwin', 'macOS'],
+		['win32', 'other platforms']
+	])('the items that depend on how the app is used (%s, %s)', platform => {
+		let oldPlatform: NodeJS.Platform;
+
+		const labels = (menu: any): string[] =>
+			menu.submenu.map((item: any) => item.label).filter(Boolean);
+
+		function menus() {
+			setApplicationMenuSpy.mockClear();
+			initMenuBar();
+			return setApplicationMenuSpy.mock.calls[0][0];
+		}
+
+		beforeEach(() => {
+			oldPlatform = process.platform;
+			Object.defineProperty(process, 'platform', {value: platform});
+		});
+
+		afterEach(() => {
+			Object.defineProperty(process, 'platform', {value: oldPlatform});
+		});
+
+		it.each([['standalone'], ['cloud'], [undefined]])(
+			'always include a way to choose how the app is used (currently %p)',
+			mode => {
+				getActiveAppModeMock.mockReturnValue(mode);
+
+				const item = menus()[0].submenu.find(
+					(item: any) => item.label === 'electron.menuBar.chooseMode'
+				);
+
+				expect(item).not.toBeUndefined();
+				item.click();
+				expect(showStartWindowMock.mock.calls).toEqual([[]]);
+			}
+		);
+
+		it('include the story library and Twee folders when stories are kept in files', () => {
+			const [appMenu, , viewMenu] = menus();
+
+			expect(labels(appMenu)).toContain(
+				'electron.menuBar.setStoryLibraryFolder'
+			);
+			expect(labels(viewMenu)).toContain('electron.menuBar.showStoryLibrary');
+			expect(labels(viewMenu)).toContain('electron.menuBar.showTweeFolder');
+		});
+
+		it.each([['cloud'], [undefined]])(
+			"leave those folders out when stories aren't kept in files (currently %p)",
+			mode => {
+				getActiveAppModeMock.mockReturnValue(mode);
+
+				const [appMenu, , viewMenu] = menus();
+
+				expect(labels(appMenu)).not.toContain(
+					'electron.menuBar.setStoryLibraryFolder'
+				);
+				expect(labels(viewMenu)).not.toContain(
+					'electron.menuBar.showStoryLibrary'
+				);
+				expect(labels(viewMenu)).not.toContain(
+					'electron.menuBar.showTweeFolder'
+				);
+				expect(viewMenu.submenu[0].role).toBe('resetZoom');
+				expect(labels(appMenu)).toContain('electron.menuBar.checkForUpdates');
+			}
+		);
 	});
 });

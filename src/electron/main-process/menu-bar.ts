@@ -12,23 +12,59 @@ import {
 import {i18n} from './locales';
 import {checkForUpdate} from './check-for-update';
 import {toggleHardwareAcceleration} from './hardware-acceleration';
+import {getActiveAppMode} from './app-mode';
 import {getAppPref} from './app-prefs';
+import {showStartWindow} from './start-window';
 import {revealTweeDirectory} from './twee-file';
 
+/**
+ * Sets the app's menu bar. Call this again when the way the app is being used
+ * changes, since some items only make sense when stories are kept in files on
+ * this computer.
+ */
 export function initMenuBar() {
+	const standalone = getActiveAppMode() === 'standalone';
+
+	// Items that every platform has in the app menu, after About.
+
+	const appItems: MenuItemConstructorOptions[] = [
+		{
+			label: i18n.t('electron.menuBar.checkForUpdates'),
+			click: checkForUpdate
+		},
+		{
+			label: i18n.t('electron.menuBar.chooseMode'),
+			click: () => showStartWindow()
+		}
+	];
+
+	if (standalone) {
+		appItems.push({
+			label: i18n.t('electron.menuBar.setStoryLibraryFolder'),
+			click: chooseStoryDirectoryPath
+		});
+	}
+
+	const folderItems: MenuItemConstructorOptions[] = standalone
+		? [
+				{
+					label: i18n.t('electron.menuBar.showStoryLibrary'),
+					click: revealStoryDirectory
+				},
+				{
+					label: i18n.t('electron.menuBar.showTweeFolder'),
+					click: revealTweeDirectory
+				},
+				{type: 'separator'}
+			]
+		: [];
+
 	const template: MenuItemConstructorOptions[] = [
 		{
 			label: app.getName(),
 			submenu: [
 				{role: 'about'},
-				{
-					label: i18n.t('electron.menuBar.checkForUpdates'),
-					click: checkForUpdate
-				},
-				{
-					label: i18n.t('electron.menuBar.setStoryLibraryFolder'),
-					click: chooseStoryDirectoryPath
-				},
+				...appItems,
 				{type: 'separator'},
 				{role: 'quit'}
 			]
@@ -49,15 +85,7 @@ export function initMenuBar() {
 		{
 			label: i18n.t('electron.menuBar.view'),
 			submenu: [
-				{
-					label: i18n.t('electron.menuBar.showStoryLibrary'),
-					click: revealStoryDirectory
-				},
-				{
-					label: i18n.t('electron.menuBar.showTweeFolder'),
-					click: revealTweeDirectory
-				},
-				{type: 'separator'},
+				...folderItems,
 				{role: 'resetZoom'},
 				{role: 'zoomIn'},
 				{role: 'zoomOut'},
@@ -99,14 +127,7 @@ export function initMenuBar() {
 	if (process.platform === 'darwin') {
 		template[0].submenu = [
 			{role: 'about'},
-			{
-				label: i18n.t('electron.menuBar.checkForUpdates'),
-				click: checkForUpdate
-			},
-			{
-				label: i18n.t('electron.menuBar.setStoryLibraryFolder'),
-				click: chooseStoryDirectoryPath
-			},
+			...appItems,
 			{type: 'separator'},
 			{role: 'services', submenu: []},
 			{type: 'separator'},
