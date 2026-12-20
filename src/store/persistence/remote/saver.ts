@@ -1,4 +1,9 @@
-import {ConflictError, SignedOutError} from './client';
+import {
+	ConflictError,
+	isConnected,
+	OfflineError,
+	SignedOutError
+} from './client';
 import {
 	addStatusSource,
 	removeStatusSource,
@@ -107,6 +112,11 @@ export function createSaver(options: SaverOptions): Saver {
 
 				if (error instanceof SignedOutError) {
 					setState('signedOut', error);
+				} else if (error instanceof OfflineError) {
+					// Nothing's wrong with what we're saving. It has to wait until
+					// there's a connection again.
+
+					setState('offline', error);
 				} else if (error instanceof ConflictError && options.conflict) {
 					setState('conflict', error);
 				} else {
@@ -170,6 +180,13 @@ export function createSaver(options: SaverOptions): Saver {
 			// anything. A plain failure is worth trying again, though.
 
 			if (saver.state === 'conflict' || saver.state === 'signedOut') {
+				return;
+			}
+
+			// Likewise, while we know there's no connection. We're asked to try
+			// again when it comes back.
+
+			if (saver.state === 'offline' && isConnected() === false) {
 				return;
 			}
 

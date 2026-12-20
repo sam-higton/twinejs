@@ -1,19 +1,20 @@
-import {fireEvent, render} from '@testing-library/react';
+import {render} from '@testing-library/react';
 import * as React from 'react';
 import {
-	hasUnsavedChanges,
-	retrySaves
-} from '../../../store/persistence/remote/save-status';
+	startSync,
+	wouldLoseChanges
+} from '../../../store/persistence/remote/sync';
 import {isRemoteStorage} from '../../../util/storage-mode';
 import {RemoteStorageGuard} from '../remote-storage-guard';
 
-jest.mock('../../../store/persistence/remote/save-status');
+jest.mock('../../../store/persistence/remote/sync');
 jest.mock('../../../util/storage-mode');
 
 describe('<RemoteStorageGuard>', () => {
-	const hasUnsavedChangesMock = hasUnsavedChanges as jest.Mock;
 	const isRemoteStorageMock = isRemoteStorage as jest.Mock;
-	const retrySavesMock = retrySaves as jest.Mock;
+	const startSyncMock = startSync as jest.Mock;
+	const wouldLoseChangesMock = wouldLoseChanges as jest.Mock;
+	let stopSync: jest.Mock;
 
 	/**
 	 * Fires a beforeunload event and returns whether the user would be asked
@@ -27,7 +28,9 @@ describe('<RemoteStorageGuard>', () => {
 	}
 
 	beforeEach(() => {
-		hasUnsavedChangesMock.mockReturnValue(false);
+		stopSync = jest.fn();
+		startSyncMock.mockReturnValue(stopSync);
+		wouldLoseChangesMock.mockReturnValue(false);
 		isRemoteStorageMock.mockReturnValue(true);
 	});
 
@@ -38,48 +41,47 @@ describe('<RemoteStorageGuard>', () => {
 	});
 
 	describe('when the app keeps its data in online storage', () => {
-		it('asks the user to confirm leaving while there are unsaved changes', () => {
+		it('asks the user to confirm leaving while there are changes that would be lost', () => {
 			render(<RemoteStorageGuard />);
-			hasUnsavedChangesMock.mockReturnValue(true);
+			wouldLoseChangesMock.mockReturnValue(true);
 			expect(leavingIsQuestioned()).toBe(true);
 		});
 
-		it("doesn't get in the way of leaving when everything is saved", () => {
+		it("doesn't get in the way of leaving when nothing would be lost", () => {
 			render(<RemoteStorageGuard />);
 			expect(leavingIsQuestioned()).toBe(false);
 		});
 
-		it('tries saving again when the window gets focus', () => {
-			render(<RemoteStorageGuard />);
-			expect(retrySavesMock).not.toHaveBeenCalled();
-			fireEvent.focus(window);
-			expect(retrySavesMock).toHaveBeenCalledTimes(1);
+		it('keeps in sync with online storage while mounted', () => {
+			const {unmount} = render(<RemoteStorageGuard />);
+
+			expect(startSyncMock).toHaveBeenCalledTimes(1);
+			expect(stopSync).not.toHaveBeenCalled();
+			unmount();
+			expect(stopSync).toHaveBeenCalledTimes(1);
 		});
 
-		it('stops doing both once unmounted', () => {
+		it('stops asking about leaving once unmounted', () => {
 			const {unmount} = render(<RemoteStorageGuard />);
 
 			unmount();
-			hasUnsavedChangesMock.mockReturnValue(true);
+			wouldLoseChangesMock.mockReturnValue(true);
 			expect(leavingIsQuestioned()).toBe(false);
-			fireEvent.focus(window);
-			expect(retrySavesMock).not.toHaveBeenCalled();
 		});
 	});
 
 	describe("when the app doesn't keep its data in online storage", () => {
 		beforeEach(() => isRemoteStorageMock.mockReturnValue(false));
 
-		it('never asks the user to confirm leaving', () => {
+		it("doesn't ask the user to confirm leaving", () => {
 			render(<RemoteStorageGuard />);
-			hasUnsavedChangesMock.mockReturnValue(true);
+			wouldLoseChangesMock.mockReturnValue(true);
 			expect(leavingIsQuestioned()).toBe(false);
 		});
 
-		it("doesn't try saving when the window gets focus", () => {
+		it("doesn't try to keep in sync with anything", () => {
 			render(<RemoteStorageGuard />);
-			fireEvent.focus(window);
-			expect(retrySavesMock).not.toHaveBeenCalled();
+			expect(startSyncMock).not.toHaveBeenCalled();
 		});
 	});
 });

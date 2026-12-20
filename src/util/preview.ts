@@ -242,6 +242,17 @@ export function parsePreviewStorageMessage(
 }
 
 /**
+ * Returns a value as JSON that's safe to put inside a <script> tag: nothing in
+ * it can end the tag or the script early.
+ */
+function jsonForScript(value: unknown) {
+	return JSON.stringify(value).replace(
+		/[<>&\u2028\u2029]/g,
+		character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`
+	);
+}
+
+/**
  * Gives a story that's been through `addPreviewSupport()` the storage contents
  * it should start with. HTML that hasn't is returned as-is, as is all HTML if
  * the storage is empty.
@@ -261,17 +272,9 @@ export function withPreviewStorage(html: string, storage: PreviewStorage) {
 		return html;
 	}
 
-	// The JSON is going inside a <script> tag, so nothing in it can be allowed
-	// to end the tag or the script early.
-
-	const json = JSON.stringify(storage).replace(
-		/[<>&\u2028\u2029]/g,
-		character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`
-	);
-
 	return (
 		html.slice(0, insertAt) +
-		`<script data-twine-preview-storage>window.twinePreviewStorage=${json};</script>` +
+		`<script data-twine-preview-storage>window.twinePreviewStorage=${jsonForScript(storage)};</script>` +
 		html.slice(insertAt)
 	);
 }
@@ -356,6 +359,91 @@ export function resumeHarloweSessionInDebugMode(html: string) {
 	return html.replace(
 		/!\s*Utils\.options\.debug\s*&&\s*(State\.hasSessionStorage\s*&&\s*sessionStorage\.getItem\(\s*["']Saved Session["']\s*\))/,
 		(_, rest: string) => rest
+	);
+}
+
+/**
+ * Can a story in this format and version be moved on to a passage with
+ * `moveSugarCubeOn()`? That needs SugarCube 2.31 or later, which is when it
+ * began announcing that a story has finished starting.
+ */
+export function canMoveSugarCubeOn(formatName: string, formatVersion: string) {
+	const version = /^(\d+)\.(\d+)(\.|$)/.exec(formatVersion);
+
+	if (!/^sugarcube$/i.test(formatName) || !version) {
+		return false;
+	}
+
+	const [major, minor] = [parseInt(version[1]), parseInt(version[2])];
+
+	return major === 2 && minor >= 31;
+}
+
+/**
+ * Changes a published SugarCube story that's been through
+ * `addPreviewSupport()` so that it ends up at a particular passage with its
+ * variables as they were. This is for when a preview needs to show a passage
+ * other than the one the player had reached.
+ *
+ * A SugarCube story that's resuming a session ignores where it's been told to
+ * start. Rather than change what it has in storage, whose form is SugarCube's
+ * own business, this adds a script that waits for the story to finish
+ * starting, then has it go to the passage the way a link would. Nothing
+ * happens if the story is already there, which is the case when it isn't
+ * resuming.
+ *
+ * Bear in mind that SugarCube runs the passage it's resuming at before it's
+ * moved on, so what that passage does to variables happens again.
+ *
+ * This is ES5 because it runs as-is, without any build step.
+ */
+export function moveSugarCubeOn(html: string, passageName: string) {
+	const marker = '<script data-twine-preview>';
+	const insertAt = html.indexOf(marker);
+
+	if (insertAt === -1) {
+		return html;
+	}
+
+	const script = `(function () {
+	var name = ${jsonForScript(passageName)};
+	var done = false;
+
+	function moveOn() {
+		if (done) {
+			return;
+		}
+
+		done = true;
+
+		try {
+			var story = window.SugarCube;
+
+			if (story.State.passage !== name && story.Story.has(name)) {
+				story.Engine.play(name);
+			}
+		} catch (error) {
+			// The story stays where it resumed.
+		}
+	}
+
+	// Newer versions announce that the story has started with a DOM event, and
+	// older ones with a jQuery one. jQuery isn't loaded yet.
+
+	document.addEventListener(':storyready', moveOn);
+	document.addEventListener('DOMContentLoaded', function () {
+		try {
+			window.jQuery(document).one(':storyready', moveOn);
+		} catch (error) {
+			// We have to rely on the DOM event.
+		}
+	});
+})();`;
+
+	return (
+		html.slice(0, insertAt) +
+		`<script data-twine-preview-start>${script}</script>` +
+		html.slice(insertAt)
 	);
 }
 

@@ -2,9 +2,11 @@ import {
 	ConflictError,
 	deleteObject,
 	getObject,
+	OfflineError,
 	putObject,
 	RemoteStorageError
 } from '../../client';
+import {createMemoryStore, setOfflineStore} from '../../offline-store';
 import {
 	AddressInUseError,
 	getSitePublication,
@@ -40,6 +42,7 @@ describe('publishing to the site', () => {
 	beforeEach(() => {
 		stored = {};
 		log = [];
+		setOfflineStore(createMemoryStore());
 		jest.spyOn(console, 'warn').mockReturnValue();
 		getObjectMock.mockReset().mockImplementation(async (key: string) => {
 			return key in stored ? {body: stored[key]} : undefined;
@@ -60,6 +63,8 @@ describe('publishing to the site', () => {
 			delete stored[key];
 		});
 	});
+
+	afterEach(() => setOfflineStore());
 
 	function record(address: string, publishedAt = '2026-01-02T03:04:05.000Z') {
 		return JSON.stringify({address, publishedAt});
@@ -311,6 +316,55 @@ describe('publishing to the site', () => {
 			);
 			await expect(unpublishFromSite(story)).rejects.toThrow('mock-error');
 			expect(stored[recordKey]).not.toBeUndefined();
+		});
+	});
+
+	describe('without a connection', () => {
+		const offline = () => Promise.reject(new OfflineError('mock-offline'));
+
+		it('goes by where the story was published when we last knew', async () => {
+			const published = await publishToSite(story, 'mock');
+
+			getObjectMock.mockImplementation(offline);
+			expect(await getSitePublication(story)).toEqual(published);
+		});
+
+		it('goes by what was found the last time we looked', async () => {
+			stored[recordKey] = record('my-story');
+
+			const found = await getSitePublication(story);
+
+			getObjectMock.mockImplementation(offline);
+			expect(await getSitePublication(story)).toEqual(found);
+			expect(await getSitePublication({ifid: 'ABC-123'})).toEqual(found);
+		});
+
+		it("knows a story isn't published if it wasn't when we last looked", async () => {
+			await getSitePublication(story);
+			getObjectMock.mockImplementation(offline);
+			expect(await getSitePublication(story)).toBeUndefined();
+		});
+
+		it('knows a story is no longer published once it has been taken down', async () => {
+			await publishToSite(story, 'mock');
+			await unpublishFromSite(story);
+			getObjectMock.mockImplementation(offline);
+			expect(await getSitePublication(story)).toBeUndefined();
+		});
+
+		it("rejects if we've never known either way", async () => {
+			getObjectMock.mockImplementation(offline);
+			await expect(getSitePublication(story)).rejects.toBeInstanceOf(
+				OfflineError
+			);
+		});
+
+		it("doesn't go by what it remembers when storage fails some other way", async () => {
+			await publishToSite(story, 'mock');
+			getObjectMock.mockRejectedValue(new RemoteStorageError('mock', 500));
+			await expect(getSitePublication(story)).rejects.toBeInstanceOf(
+				RemoteStorageError
+			);
 		});
 	});
 });

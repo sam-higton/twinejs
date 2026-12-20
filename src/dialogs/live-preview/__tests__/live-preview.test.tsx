@@ -554,6 +554,101 @@ describe('<LivePreviewDialog>', () => {
 				expect(getFrames().dataset.html).toBe(htmlFor(after));
 			});
 		});
+
+		describe.each(['SugarCube', 'sugarcube'])('with a story in %s', format => {
+			const storage = {
+				localStorage: {kept: 'local'},
+				sessionStorage: {'mock-story.state': 'mock-session'}
+			};
+
+			// The name of the passage the preview is being told to move on to, if
+			// any.
+
+			function movedOnTo(): string | undefined {
+				const match =
+					/<script data-twine-preview-start>.*?var name = (.*?);\n.*?<\/script>/s.exec(
+						getFrames().dataset.html!
+					);
+
+				return match ? JSON.parse(match[1]) : undefined;
+			}
+
+			beforeEach(() => {
+				story.storyFormat = format;
+				story.storyFormatVersion = '2.37.3';
+				story.passages[0].name = 'first passage';
+				story.passages[1].name = 'second passage';
+				story.passages[2].name = 'third passage';
+			});
+
+			it('has the story move on to the passage being edited', () => {
+				renderComponent({}, [fakeEditStack(story.id, [story.passages[1].id])]);
+				expect(movedOnTo()).toBe('second passage');
+			});
+
+			it('keeps what the story stored when a different passage starts being edited, and has it move on to that one', () => {
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[1].id])
+				]);
+
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), () =>
+					rerenderWith([fakeEditStack(story.id, [story.passages[2].id])])
+				);
+				expect(storageGiven()).toEqual(storage);
+				expect(movedOnTo()).toBe('third passage');
+			});
+
+			it('keeps what the story stored, and leaves it where it is, if no passage is being edited', () => {
+				const {rerenderWith} = renderComponent();
+
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toEqual(storage);
+				expect(movedOnTo()).toBeUndefined();
+			});
+
+			it('keeps what the story stored, and leaves it where it is, when it stops starting at the passage being edited', () => {
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[2].id])
+				]);
+
+				storeInPreview(storage);
+				fireEvent.click(
+					screen.getByRole('button', {
+						name: 'dialogs.livePreview.followPassage'
+					})
+				);
+				changeHtml(htmlFor('second'), rerenderWith);
+				expect(storageGiven()).toEqual(storage);
+				expect(movedOnTo()).toBeUndefined();
+			});
+
+			it('still starts over when the restart button is clicked', () => {
+				renderComponent({}, [fakeEditStack(story.id, [story.passages[1].id])]);
+				storeInPreview(storage);
+				fireEvent.click(
+					screen.getByRole('button', {name: 'dialogs.livePreview.restart'})
+				);
+				expect(storageGiven()).toBeUndefined();
+				expect(movedOnTo()).toBe('second passage');
+			});
+
+			it("starts the story over instead with a version of SugarCube that can't be moved on", () => {
+				story.storyFormatVersion = '1.0.35';
+
+				const {rerenderWith} = renderComponent({}, [
+					fakeEditStack(story.id, [story.passages[1].id])
+				]);
+
+				storeInPreview(storage);
+				changeHtml(htmlFor('second'), () =>
+					rerenderWith([fakeEditStack(story.id, [story.passages[2].id])])
+				);
+				expect(storageGiven()).toBeUndefined();
+				expect(movedOnTo()).toBeUndefined();
+			});
+		});
 	});
 
 	describe('the restart button', () => {

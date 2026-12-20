@@ -63,6 +63,11 @@ function defineInDevServer(defines: Record<string, string>): Plugin {
  * Files are kept in `.hosted-dev-data` at the top level of the project.
  * Signing in is faked: signing out in the app makes requests for data fail
  * until the Sign In button on a placeholder `/login.html` is used.
+ *
+ * It also stands in when previewing a hosted build (`vite preview --mode
+ * hosted`), which is the way to try the app working offline: unlike the dev
+ * server, a build has the service worker that lets the app load without a
+ * connection. Stop the preview server to play the part of losing it.
  */
 function hostedDevStorage(): Plugin {
 	const dataDir = path.resolve(process.cwd(), '.hosted-dev-data');
@@ -406,88 +411,119 @@ function hostedDevStorage(): Plugin {
 		res.end(req.method === 'HEAD' ? undefined : body);
 	}
 
+	async function handle(
+		req: IncomingMessage,
+		res: ServerResponse,
+		next: () => void
+	) {
+		const url = new URL(req.url ?? '/', 'http://localhost');
+		const {pathname} = url;
+
+		try {
+			if (pathname === '/auth/logout') {
+				await fs.mkdir(dataDir, {recursive: true});
+				await fs.writeFile(signedOutFlag, '');
+				return send(res, 204);
+			}
+
+			if (pathname === '/auth/session') {
+				return send(res, (await exists(signedOutFlag)) ? 401 : 204);
+			}
+
+			if (pathname === '/auth/login') {
+				await fs.rm(signedOutFlag, {force: true});
+				return send(res, 204);
+			}
+
+			if (pathname === '/login.html') {
+				return send(
+					res,
+					200,
+					'<!doctype html><meta charset="utf-8"><title>Sign In</title>' +
+						'<p>This is the dev server standing in for the sign in page.</p>' +
+						'<button id="sign-in">Sign In</button>' +
+						'<script>document.getElementById("sign-in").addEventListener("click", ' +
+						'async () => { await fetch("/auth/login"); location.replace("/"); });</script>',
+					{'Content-Type': 'text/html; charset=utf-8'}
+				);
+			}
+
+			if (
+				pathname.startsWith('/published/') ||
+				pathname.startsWith('/resources/')
+			) {
+				return await handlePublic(req, res, pathname);
+			}
+
+			if (pathname !== '/data' && !pathname.startsWith('/data/')) {
+				return next();
+			}
+
+			if (await exists(signedOutFlag)) {
+				return send(res, 401, '{"error":"signed out"}', {
+					'Content-Type': 'application/json'
+				});
+			}
+
+			// The path stays percent-encoded here, so a slash that's part of
+			// a key segment can't be confused with one that separates them.
+
+			const encodedKey = pathname.substring('/data/'.length);
+
+			if (encodedKey === '') {
+				if (req.method !== 'GET') {
+					return sendError(res, 405, 'MethodNotAllowed');
+				}
+
+				return await handleList(url, res);
+			}
+
+			let key: string;
+
+			try {
+				key = encodedKey.split('/').map(decodeURIComponent).join('/');
+			} catch {
+				return sendError(res, 400, 'InvalidURI');
+			}
+
+			// A decoded segment that contains a slash would change which
+			// object this is. The app never asks for one.
+
+			if (key.split('/').length !== encodedKey.split('/').length) {
+				return sendError(res, 400, 'InvalidURI');
+			}
+
+			return await handleObject(req, res, key);
+		} catch (error) {
+			send(res, 500, String(error));
+		}
+	}
 	return {
 		name: 'twine:hosted-dev-storage',
 		apply: 'serve',
+		configurePreviewServer(server) {
+			server.middlewares.use(handle);
+		},
 		configureServer(server) {
-			server.middlewares.use(async (req, res, next) => {
-				const url = new URL(req.url ?? '/', 'http://localhost');
-				const {pathname} = url;
+			server.middlewares.use(handle);
+		}
+	};
+}
 
-				try {
-					if (pathname === '/auth/logout') {
-						await fs.mkdir(dataDir, {recursive: true});
-						await fs.writeFile(signedOutFlag, '');
-						return send(res, 204);
-					}
-
-					if (pathname === '/auth/login') {
-						await fs.rm(signedOutFlag, {force: true});
-						return send(res, 204);
-					}
-
-					if (pathname === '/login.html') {
-						return send(
-							res,
-							200,
-							'<!doctype html><meta charset="utf-8"><title>Sign In</title>' +
-								'<p>This is the dev server standing in for the sign in page.</p>' +
-								'<button id="sign-in">Sign In</button>' +
-								'<script>document.getElementById("sign-in").addEventListener("click", ' +
-								'async () => { await fetch("/auth/login"); location.replace("/"); });</script>',
-							{'Content-Type': 'text/html; charset=utf-8'}
-						);
-					}
-
-					if (
-						pathname.startsWith('/published/') ||
-						pathname.startsWith('/resources/')
-					) {
-						return await handlePublic(req, res, pathname);
-					}
-
-					if (pathname !== '/data' && !pathname.startsWith('/data/')) {
-						return next();
-					}
-
-					if (await exists(signedOutFlag)) {
-						return send(res, 401, '{"error":"signed out"}', {
-							'Content-Type': 'application/json'
-						});
-					}
-
-					// The path stays percent-encoded here, so a slash that's part of
-					// a key segment can't be confused with one that separates them.
-
-					const encodedKey = pathname.substring('/data/'.length);
-
-					if (encodedKey === '') {
-						if (req.method !== 'GET') {
-							return sendError(res, 405, 'MethodNotAllowed');
-						}
-
-						return await handleList(url, res);
-					}
-
-					let key: string;
-
-					try {
-						key = encodedKey.split('/').map(decodeURIComponent).join('/');
-					} catch {
-						return sendError(res, 400, 'InvalidURI');
-					}
-
-					// A decoded segment that contains a slash would change which
-					// object this is. The app never asks for one.
-
-					if (key.split('/').length !== encodedKey.split('/').length) {
-						return sendError(res, 400, 'InvalidURI');
-					}
-
-					return await handleObject(req, res, key);
-				} catch (error) {
-					send(res, 500, String(error));
-				}
+/**
+ * Marks a build as a hosted one, so that the script that uploads it can tell
+ * it hasn't been handed the ordinary web build, which would keep its data in
+ * the browser. See infra/aws/publish-site.sh.
+ */
+function hostedBuildMarker(): Plugin {
+	return {
+		name: 'twine:hosted-build-marker',
+		apply: 'build',
+		generateBundle() {
+			this.emitFile({
+				type: 'asset',
+				fileName: 'hosted-build.txt',
+				source: 'This build of Twine keeps its data in online storage.\n'
 			});
 		}
 	};
@@ -513,7 +549,7 @@ export default defineConfig(({mode}) => {
 		define: defines,
 		plugins: [
 			defineInDevServer(defines),
-			...(hosted ? [hostedDevStorage()] : []),
+			...(hosted ? [hostedDevStorage(), hostedBuildMarker()] : []),
 			checker({
 				eslint: {lintCommand: 'eslint src'},
 				overlay: {
@@ -527,9 +563,9 @@ export default defineConfig(({mode}) => {
 			),
 			react(),
 			VitePWA({
-				// An offline copy of the app is no use when its data is online, and
-				// would get in the way of signing in.
-				disable: hosted,
+				// In a hosted build, the manifest is behind the sign in like
+				// everything else, so the browser has to send its cookie to get it.
+				useCredentials: hosted,
 				manifest: {
 					icons: [
 						{
@@ -548,7 +584,26 @@ export default defineConfig(({mode}) => {
 				registerType: 'autoUpdate',
 				includeAssets: ['locales/**', 'pwa/**', 'story-formats/**'],
 				workbox: {
-					globPatterns: ['**/*.{js,css,html,svg,woff,woff2}']
+					globPatterns: ['**/*.{js,css,html,svg,woff,woff2}'],
+
+					// Story formats are loaded with a callback name on the end of
+					// their address. Without this, that wouldn't count as the file
+					// we have, and formats wouldn't load without a connection.
+					ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^callback$/],
+
+					// The service worker answers requests for pages with the app, so
+					// that it loads without a connection. In a hosted build, some
+					// addresses on the same site aren't the app, and must always come
+					// from the network: the sign in page, online storage, and what's
+					// been made public.
+					...(hosted
+						? {
+								navigateFallbackDenylist: [
+									/^\/login\.html/,
+									/^\/(auth|data|published|resources)(\/|$)/
+								]
+							}
+						: {})
 				}
 			})
 		],

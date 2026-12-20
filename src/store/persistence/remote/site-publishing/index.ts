@@ -4,15 +4,19 @@
 //
 // So that we know later what's been published, and can take it down even if
 // the story has been renamed since, we also keep a private record for each
-// published story under `publish-records/<the story's IFID>.json`.
+// published story under `publish-records/<the story's IFID>.json`. What that
+// says is remembered in this browser too, so that a story's address can be
+// shown without a connection.
 
 import {
 	ConflictError,
 	deleteObject,
 	getObject,
+	OfflineError,
 	publicUrl,
 	putObject
 } from '../client';
+import {offlineStore} from '../offline-store';
 
 export interface SitePublication {
 	/**
@@ -78,19 +82,29 @@ function publication(address: string, publishedAt?: Date): SitePublication {
 }
 
 /**
- * Resolves to where a story is published, or undefined if it isn't.
+ * What's remembered in this browser about whether a story is published.
+ * Without an address, it isn't.
  */
-export async function getSitePublication(story: {
-	ifid: string;
-}): Promise<SitePublication | undefined> {
-	const record = await getObject(recordKey(story));
+interface RememberedPublication {
+	address?: string;
+	publishedAt?: string;
+}
 
-	if (!record) {
-		return;
-	}
+function rememberedKey(story: {ifid: string}) {
+	return `publication:${story.ifid.toUpperCase()}`;
+}
 
+function remember(story: {ifid: string}, value?: SitePublication) {
+	const remembered: RememberedPublication = value
+		? {address: value.address, publishedAt: value.publishedAt?.toISOString()}
+		: {};
+
+	offlineStore().set(rememberedKey(story), remembered);
+}
+
+function parseRecord(story: {ifid: string}, body: string) {
 	try {
-		const {address, publishedAt} = JSON.parse(record.body);
+		const {address, publishedAt} = JSON.parse(body);
 
 		if (
 			typeof address !== 'string' ||
@@ -106,6 +120,45 @@ export async function getSitePublication(story: {
 	} catch (error) {
 		console.warn(`Publish record for ${story.ifid} isn't valid JSON, ignoring`);
 	}
+}
+
+/**
+ * Resolves to where a story is published, or undefined if it isn't. Without
+ * a connection, this goes by what was true when we last knew, and rejects if
+ * we never did.
+ */
+export async function getSitePublication(story: {
+	ifid: string;
+}): Promise<SitePublication | undefined> {
+	let record: {body: string} | undefined;
+
+	try {
+		record = await getObject(recordKey(story));
+	} catch (error) {
+		if (error instanceof OfflineError) {
+			const remembered = await offlineStore().get<RememberedPublication>(
+				rememberedKey(story)
+			);
+
+			if (remembered) {
+				return remembered.address
+					? publication(
+							remembered.address,
+							remembered.publishedAt
+								? new Date(remembered.publishedAt)
+								: undefined
+						)
+					: undefined;
+			}
+		}
+
+		throw error;
+	}
+
+	const result = record && parseRecord(story, record.body);
+
+	remember(story, result);
+	return result;
 }
 
 /**
@@ -150,7 +203,10 @@ export async function publishToSite(
 		await deleteObject(publishedKey(previous.address));
 	}
 
-	return publication(address, publishedAt);
+	const result = publication(address, publishedAt);
+
+	remember(story, result);
+	return result;
 }
 
 /**
@@ -165,4 +221,5 @@ export async function unpublishFromSite(story: {ifid: string}) {
 	}
 
 	await deleteObject(recordKey(story));
+	remember(story);
 }

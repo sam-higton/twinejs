@@ -6,8 +6,10 @@ import {
 	deleteObject,
 	putObject,
 	RemoteStorageError,
+	resetConnection,
 	SignedOutError
 } from '../../client';
+import {createMemoryStore, setOfflineStore} from '../../offline-store';
 import {
 	flushSaves,
 	getSaveStatus,
@@ -73,6 +75,8 @@ describe('remote storage story files', () => {
 
 	beforeEach(() => {
 		jest.useFakeTimers();
+		setOfflineStore(createMemoryStore());
+		resetConnection();
 		jest.spyOn(console, 'warn').mockReturnValue();
 		deleteObjectMock.mockResolvedValue(undefined);
 		putObjectMock.mockResolvedValue({etag: '"saved"'});
@@ -372,7 +376,7 @@ describe('remote storage story files', () => {
 		});
 
 		it('reports a conflict for the story, and leaves storage alone', () => {
-			expect(getSaveStatus()).toEqual({
+			expect(getSaveStatus()).toMatchObject({
 				conflicts: [
 					{
 						id: story.id,
@@ -406,7 +410,7 @@ describe('remote storage story files', () => {
 				tweeFileContents(latest),
 				tweeOptions
 			]);
-			expect(getSaveStatus()).toEqual({conflicts: [], state: 'saved'});
+			expect(getSaveStatus()).toMatchObject({conflicts: [], state: 'saved'});
 			expect(hasUnsavedChanges()).toBe(false);
 
 			// The next save is conditional again.

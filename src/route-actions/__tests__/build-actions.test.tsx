@@ -41,6 +41,7 @@ describe('<BuildActions>', () => {
 		sitePublishing = {
 			available: false,
 			busy: false,
+			checked: true,
 			publish: jest.fn(),
 			unpublish: jest.fn()
 		};
@@ -262,16 +263,24 @@ describe('<BuildActions>', () => {
 		let publishStory: jest.Mock;
 		let story: Story;
 
-		function publishButton() {
+		function siteButton() {
 			return screen.getByRole('button', {
 				name: 'routeActions.build.publishToSite'
 			});
 		}
 
-		function unpublishButton() {
-			return screen.getByRole('button', {
-				name: 'routeActions.build.unpublish'
-			});
+		function button(name: string) {
+			return screen.getByRole('button', {name: `routeActions.build.${name}`});
+		}
+
+		/**
+		 * Renders the component with the card about publishing to the site open.
+		 */
+		function renderOpen() {
+			const result = renderComponent({story});
+
+			fireEvent.click(siteButton());
+			return result;
 		}
 
 		beforeEach(() => {
@@ -291,9 +300,6 @@ describe('<BuildActions>', () => {
 			expect(
 				screen.queryByText('routeActions.build.publishToSite')
 			).not.toBeInTheDocument();
-			expect(
-				screen.queryByText('routeActions.build.unpublish')
-			).not.toBeInTheDocument();
 		});
 
 		it('is about the story being edited', () => {
@@ -301,70 +307,134 @@ describe('<BuildActions>', () => {
 			expect(useSitePublishingMock.mock.calls[0][0]).toBe(story);
 		});
 
-		it('disables both buttons when not given a story', () => {
-			sitePublishing.publication = publication;
+		it('disables the button when not given a story', () => {
 			renderComponent({story: undefined});
-			expect(publishButton()).toBeDisabled();
-			expect(unpublishButton()).toBeDisabled();
+			expect(siteButton()).toBeDisabled();
 		});
 
-		it('publishes the story as it is now when the button is clicked', async () => {
-			renderComponent({story});
-			fireEvent.click(publishButton());
-			await screen.findByText('routeActions.build.publishedToSite');
-			expect(publishStory.mock.calls).toEqual([[story.id]]);
-			expect((sitePublishing.publish as jest.Mock).mock.calls).toEqual([
-				['mock-html']
-			]);
+		it("doesn't publish anything just by opening the card", () => {
+			renderOpen();
+			expect(sitePublishing.publish).not.toHaveBeenCalled();
+			expect(publishStory).not.toHaveBeenCalled();
 		});
 
-		it('shows a link to where the story was published', async () => {
-			renderComponent({story});
-			fireEvent.click(publishButton());
+		describe("when the story isn't published", () => {
+			it('says so', () => {
+				renderOpen();
+				expect(
+					screen.getByText('routeActions.build.notPublishedToSite')
+				).toBeInTheDocument();
+				expect(screen.queryByRole('link')).not.toBeInTheDocument();
+			});
 
-			const link = await screen.findByRole('link', {name: publication.url});
+			it("doesn't say so until that's known", () => {
+				sitePublishing.checked = false;
+				renderOpen();
+				expect(
+					screen.queryByText('routeActions.build.notPublishedToSite')
+				).not.toBeInTheDocument();
+			});
 
-			expect(link).toHaveAttribute('href', publication.url);
-			expect(link).toHaveAttribute('target', '_blank');
-			expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+			it('offers to publish it, but not to copy its address or take it down', () => {
+				renderOpen();
+				expect(button('publishNow')).toBeEnabled();
+				expect(
+					screen.queryByText('routeActions.build.copyAddress')
+				).not.toBeInTheDocument();
+				expect(
+					screen.queryByText('routeActions.build.unpublish')
+				).not.toBeInTheDocument();
+			});
+
+			it('publishes the story as it is now when asked', async () => {
+				renderOpen();
+				fireEvent.click(button('publishNow'));
+				await act(async () => {});
+				expect(publishStory.mock.calls).toEqual([[story.id]]);
+				expect((sitePublishing.publish as jest.Mock).mock.calls).toEqual([
+					['mock-html']
+				]);
+			});
 		});
 
-		it('copies the address when asked, and says so', async () => {
-			renderComponent({story});
-			fireEvent.click(publishButton());
-			fireEvent.click(
-				await screen.findByRole('button', {
-					name: 'routeActions.build.copyAddress'
-				})
-			);
-			expect(
-				await screen.findByRole('button', {
-					name: 'routeActions.build.addressCopied'
-				})
-			).toBeInTheDocument();
-			expect(copyTextMock.mock.calls).toEqual([[publication.url]]);
+		describe('when the story is published', () => {
+			beforeEach(() => (sitePublishing.publication = publication));
+
+			it('shows a link to it without publishing again', () => {
+				renderOpen();
+
+				const link = screen.getByRole('link', {name: publication.url});
+
+				expect(
+					screen.getByText('routeActions.build.publishedToSite')
+				).toBeInTheDocument();
+				expect(link).toHaveAttribute('href', publication.url);
+				expect(link).toHaveAttribute('target', '_blank');
+				expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+				expect(sitePublishing.publish).not.toHaveBeenCalled();
+			});
+
+			it('offers to publish it again', async () => {
+				renderOpen();
+				fireEvent.click(button('publishAgain'));
+				await act(async () => {});
+				expect((sitePublishing.publish as jest.Mock).mock.calls).toEqual([
+					['mock-html']
+				]);
+			});
+
+			it('copies the address when asked, and says so', async () => {
+				renderOpen();
+				fireEvent.click(button('copyAddress'));
+				expect(
+					await screen.findByRole('button', {
+						name: 'routeActions.build.addressCopied'
+					})
+				).toBeInTheDocument();
+				expect(copyTextMock.mock.calls).toEqual([[publication.url]]);
+			});
+
+			it("doesn't say the address was copied if it couldn't be", async () => {
+				copyTextMock.mockRejectedValue(new Error('mock-error'));
+				renderOpen();
+				fireEvent.click(button('copyAddress'));
+				await act(async () => {});
+				expect(
+					screen.queryByText('routeActions.build.addressCopied')
+				).not.toBeInTheDocument();
+				expect(screen.getByRole('link', {name: publication.url})).toBeVisible();
+			});
+
+			it('takes the story down when asked', async () => {
+				renderOpen();
+				fireEvent.click(button('unpublish'));
+				await act(async () => {});
+				expect(sitePublishing.unpublish).toHaveBeenCalledTimes(1);
+				expect(sitePublishing.publish).not.toHaveBeenCalled();
+			});
+
+			it('displays the error if taking it down fails', async () => {
+				(sitePublishing.unpublish as jest.Mock).mockRejectedValue(
+					new Error('mock-unpublish-error')
+				);
+				renderOpen();
+				fireEvent.click(button('unpublish'));
+				expect(
+					await screen.findByText('mock-unpublish-error')
+				).toBeInTheDocument();
+			});
+
+			it("doesn't allow publishing or taking down while busy", () => {
+				sitePublishing.busy = true;
+				renderOpen();
+				expect(button('publishAgain')).toBeDisabled();
+				expect(button('unpublish')).toBeDisabled();
+			});
 		});
 
-		it("doesn't say the address was copied if it couldn't be", async () => {
-			copyTextMock.mockRejectedValue(new Error('mock-error'));
-			renderComponent({story});
-			fireEvent.click(publishButton());
-			fireEvent.click(
-				await screen.findByRole('button', {
-					name: 'routeActions.build.copyAddress'
-				})
-			);
-			await act(async () => {});
-			expect(
-				screen.queryByText('routeActions.build.addressCopied')
-			).not.toBeInTheDocument();
-			expect(screen.getByRole('link', {name: publication.url})).toBeVisible();
-		});
-
-		it('stops showing where the story was published when closed', async () => {
-			renderComponent({story});
-			fireEvent.click(publishButton());
-			await screen.findByText('routeActions.build.publishedToSite');
+		it('closes the card when asked', async () => {
+			sitePublishing.publication = publication;
+			renderOpen();
 			fireEvent.click(screen.getByRole('button', {name: 'common.close'}));
 			await waitFor(() =>
 				expect(
@@ -375,78 +445,36 @@ describe('<BuildActions>', () => {
 
 		it('displays the error if the story could not be built', async () => {
 			publishStory.mockRejectedValue(new Error('mock-build-error'));
-			renderComponent({story});
-			fireEvent.click(publishButton());
+			renderOpen();
+			fireEvent.click(button('publishNow'));
 			expect(await screen.findByText('mock-build-error')).toBeInTheDocument();
 			expect(sitePublishing.publish).not.toHaveBeenCalled();
-			expect(
-				screen.queryByText('routeActions.build.publishedToSite')
-			).not.toBeInTheDocument();
 		});
 
 		it('displays the error if publishing fails', async () => {
 			(sitePublishing.publish as jest.Mock).mockRejectedValue(
 				new Error('mock-site-error')
 			);
-			renderComponent({story});
-			fireEvent.click(publishButton());
+			renderOpen();
+			fireEvent.click(button('publishNow'));
 			expect(await screen.findByText('mock-site-error')).toBeInTheDocument();
-			expect(
-				screen.queryByText('routeActions.build.copyAddress')
-			).not.toBeInTheDocument();
 		});
 
 		it('explains if another story is already published at the same address', async () => {
 			(sitePublishing.publish as jest.Mock).mockRejectedValue(
 				new AddressInUseError('mock-story')
 			);
-			renderComponent({story});
-			fireEvent.click(publishButton());
+			renderOpen();
+			fireEvent.click(button('publishNow'));
 			expect(
 				await screen.findByText('routeActions.build.addressInUse')
-			).toBeInTheDocument();
-		});
-
-		it('disables both buttons while busy', () => {
-			sitePublishing.busy = true;
-			sitePublishing.publication = publication;
-			renderComponent({story});
-			expect(publishButton()).toBeDisabled();
-			expect(unpublishButton()).toBeDisabled();
-		});
-
-		it("disables the unpublish button if the story isn't published", () => {
-			renderComponent({story});
-			expect(publishButton()).toBeEnabled();
-			expect(unpublishButton()).toBeDisabled();
-		});
-
-		it('takes the story down when the unpublish button is clicked', async () => {
-			sitePublishing.publication = publication;
-			renderComponent({story});
-			expect(unpublishButton()).toBeEnabled();
-			fireEvent.click(unpublishButton());
-			await act(async () => {});
-			expect(sitePublishing.unpublish).toHaveBeenCalledTimes(1);
-			expect(sitePublishing.publish).not.toHaveBeenCalled();
-		});
-
-		it('displays the error if unpublishing fails', async () => {
-			sitePublishing.publication = publication;
-			(sitePublishing.unpublish as jest.Mock).mockRejectedValue(
-				new Error('mock-unpublish-error')
-			);
-			renderComponent({story});
-			fireEvent.click(unpublishButton());
-			expect(
-				await screen.findByText('mock-unpublish-error')
 			).toBeInTheDocument();
 		});
 
 		it('is accessible', async () => {
 			sitePublishing.publication = publication;
 
-			const {container} = renderComponent({story});
+			const {container} = renderOpen();
 
 			expect(await axe(container)).toHaveNoViolations();
 		});

@@ -3,15 +3,19 @@ import {
 	IconCloud,
 	IconCloudDownload,
 	IconCloudOff,
-	IconCloudUpload
+	IconCloudUpload,
+	IconRefresh
 } from '@tabler/icons';
 import * as React from 'react';
 import {useTranslation} from 'react-i18next';
+import {checkConnection} from '../../store/persistence/remote/client';
+import {offlineStore} from '../../store/persistence/remote/offline-store';
 import {
+	flushSaves,
 	retrySaves,
 	useSaveStatus
 } from '../../store/persistence/remote/save-status';
-import {openLogin} from '../../store/persistence/remote/session';
+import {openLogin, reloadApp} from '../../store/persistence/remote/session';
 import {isRemoteStorage} from '../../util/storage-mode';
 import {ButtonBar} from '../container/button-bar';
 import {CardContent} from '../container/card';
@@ -20,7 +24,7 @@ import {IconButton} from '../control/icon-button';
 import './save-indicator.css';
 
 const InnerSaveIndicator: React.FC = () => {
-	const {conflicts, state} = useSaveStatus();
+	const {conflicts, connected, state, updateAvailable} = useSaveStatus();
 	const [conflictsOpen, setConflictsOpen] = React.useState(false);
 	const {t} = useTranslation();
 
@@ -34,11 +38,53 @@ const InnerSaveIndicator: React.FC = () => {
 	switch (state) {
 		case 'idle':
 		case 'saved':
-			content = (
-				<span className="save-indicator-status">
-					<IconCloud aria-hidden />
-					{t('components.saveIndicator.saved')}
-				</span>
+			if (!connected) {
+				// Everything's saved, but we can't reach online storage. The user
+				// should know that changes they make now will wait.
+
+				content = (
+					<IconButton
+						icon={<IconCloudOff />}
+						label={t('components.saveIndicator.offline')}
+						onClick={checkConnection}
+					/>
+				);
+			} else if (updateAvailable) {
+				content = (
+					<IconButton
+						icon={<IconRefresh />}
+						label={t('components.saveIndicator.updateAvailable')}
+						onClick={() => flushSaves().then(reloadApp, reloadApp)}
+						variant="primary"
+					/>
+				);
+			} else {
+				content = (
+					<span className="save-indicator-status">
+						<IconCloud aria-hidden />
+						{t('components.saveIndicator.saved')}
+					</span>
+				);
+			}
+			break;
+
+		case 'offline':
+			// Changes are waiting for a connection. They're safe in the offline
+			// copy in the meantime, if the browser lets us keep one.
+
+			content = offlineStore().persistent() ? (
+				<IconButton
+					icon={<IconCloudOff />}
+					label={t('components.saveIndicator.offlineChanges')}
+					onClick={checkConnection}
+				/>
+			) : (
+				<IconButton
+					icon={<IconCloudOff />}
+					label={t('components.saveIndicator.offlineUnsaved')}
+					onClick={checkConnection}
+					variant="danger"
+				/>
 			);
 			break;
 

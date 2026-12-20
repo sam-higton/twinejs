@@ -19,10 +19,7 @@ import {IconButton} from '../components/control/icon-button';
 import {IconFileTwee} from '../components/image/icon';
 import {LivePreviewDialog, useDialogsContext} from '../dialogs';
 import {storyFileName} from '../electron/shared';
-import {
-	AddressInUseError,
-	SitePublication
-} from '../store/persistence/remote/site-publishing';
+import {AddressInUseError} from '../store/persistence/remote/site-publishing';
 import {Story} from '../store/stories';
 import {usePublishing} from '../store/use-publishing';
 import {useSitePublishing} from '../store/use-site-publishing';
@@ -42,9 +39,8 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 	const [publishError, setPublishError] = React.useState<Error>();
 	const [testError, setTestError] = React.useState<Error>();
 	const [siteError, setSiteError] = React.useState<Error>();
-	const [siteResult, setSiteResult] = React.useState<SitePublication>();
+	const [siteOpen, setSiteOpen] = React.useState(false);
 	const [siteCopied, setSiteCopied] = React.useState(false);
-	const [unpublishError, setUnpublishError] = React.useState<Error>();
 	const sitePublishing = useSitePublishing(story);
 	const {playStory, proofStory, testStory} = useStoryLaunch();
 	const {dialogs, dispatch: dialogsDispatch} = useDialogsContext();
@@ -61,9 +57,7 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 		setPublishError(undefined);
 		setTestError(undefined);
 		setSiteError(undefined);
-		setSiteResult(undefined);
 		setSiteCopied(false);
-		setUnpublishError(undefined);
 	}
 
 	async function handlePlay() {
@@ -116,7 +110,7 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 		resetErrors();
 
 		try {
-			setSiteResult(await sitePublishing.publish(await publishStory(story.id)));
+			await sitePublishing.publish(await publishStory(story.id));
 		} catch (error) {
 			setSiteError(error as Error);
 		}
@@ -128,17 +122,17 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 		try {
 			await sitePublishing.unpublish();
 		} catch (error) {
-			setUnpublishError(error as Error);
+			setSiteError(error as Error);
 		}
 	}
 
 	async function handleCopySiteAddress() {
-		if (!siteResult) {
+		if (!sitePublishing.publication) {
 			return;
 		}
 
 		try {
-			await copyText(siteResult.url);
+			await copyText(sitePublishing.publication.url);
 			setSiteCopied(true);
 		} catch (error) {
 			// The address is on screen as a link, which can be copied by hand.
@@ -282,41 +276,51 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 				onClick={handleExportAsTwee}
 			/>
 			{sitePublishing.available && (
-				<>
-					<CardButton
-						ariaLabel={
-							siteError
-								? siteErrorMessage(siteError)
-								: t('routeActions.build.publishedToSite')
-						}
-						disabled={!story || sitePublishing.busy}
-						icon={<IconWorldUpload />}
-						label={t('routeActions.build.publishToSite')}
-						onChangeOpen={() => {
-							setSiteError(undefined);
-							setSiteResult(undefined);
-						}}
-						onClick={handlePublishSite}
-						open={!!siteError || !!siteResult}
-					>
-						<CardContent>
-							{siteError && <p>{siteErrorMessage(siteError)}</p>}
-							{siteResult && (
+				<CardButton
+					ariaLabel={t('routeActions.build.publishToSite')}
+					disabled={!story}
+					icon={<IconWorldUpload />}
+					label={t('routeActions.build.publishToSite')}
+					onChangeOpen={open => {
+						setSiteOpen(open);
+						setSiteError(undefined);
+						setSiteCopied(false);
+					}}
+					open={siteOpen}
+				>
+					<CardContent>
+						{siteError && <p>{siteErrorMessage(siteError)}</p>}
+						{sitePublishing.publication && (
+							<>
+								<p>{t('routeActions.build.publishedToSite')}</p>
+								<p>
+									<a
+										href={sitePublishing.publication.url}
+										rel="noopener noreferrer"
+										target="_blank"
+									>
+										{sitePublishing.publication.url}
+									</a>
+								</p>
+							</>
+						)}
+						{sitePublishing.checked && !sitePublishing.publication && (
+							<p>{t('routeActions.build.notPublishedToSite')}</p>
+						)}
+						<ButtonBar>
+							<IconButton
+								disabled={sitePublishing.busy}
+								icon={<IconWorldUpload />}
+								label={
+									sitePublishing.publication
+										? t('routeActions.build.publishAgain')
+										: t('routeActions.build.publishNow')
+								}
+								onClick={handlePublishSite}
+								variant="primary"
+							/>
+							{sitePublishing.publication && (
 								<>
-									<p>{t('routeActions.build.publishedToSite')}</p>
-									<p>
-										<a
-											href={siteResult.url}
-											rel="noopener noreferrer"
-											target="_blank"
-										>
-											{siteResult.url}
-										</a>
-									</p>
-								</>
-							)}
-							<ButtonBar>
-								{siteResult && (
 									<IconButton
 										icon={siteCopied ? <IconCheck /> : <IconCopy />}
 										label={
@@ -325,43 +329,24 @@ export const BuildActions: React.FC<BuildActionsProps> = ({story}) => {
 												: t('routeActions.build.copyAddress')
 										}
 										onClick={handleCopySiteAddress}
-										variant="primary"
 									/>
-								)}
-								<IconButton
-									icon={<IconX />}
-									label={t('common.close')}
-									onClick={() => {
-										setSiteError(undefined);
-										setSiteResult(undefined);
-									}}
-									variant={siteResult ? 'secondary' : 'primary'}
-								/>
-							</ButtonBar>
-						</CardContent>
-					</CardButton>
-					<CardButton
-						ariaLabel={unpublishError?.message ?? ''}
-						disabled={
-							!story || sitePublishing.busy || !sitePublishing.publication
-						}
-						icon={<IconWorldOff />}
-						label={t('routeActions.build.unpublish')}
-						onChangeOpen={() => setUnpublishError(undefined)}
-						onClick={handleUnpublish}
-						open={!!unpublishError}
-					>
-						<CardContent>
-							<p>{unpublishError?.message}</p>
+									<IconButton
+										disabled={sitePublishing.busy}
+										icon={<IconWorldOff />}
+										label={t('routeActions.build.unpublish')}
+										onClick={handleUnpublish}
+										variant="danger"
+									/>
+								</>
+							)}
 							<IconButton
 								icon={<IconX />}
 								label={t('common.close')}
-								onClick={() => setUnpublishError(undefined)}
-								variant="primary"
+								onClick={() => setSiteOpen(false)}
 							/>
-						</CardContent>
-					</CardButton>
-				</>
+						</ButtonBar>
+					</CardContent>
+				</CardButton>
 			)}
 		</ButtonBar>
 	);

@@ -8,8 +8,10 @@ import {setPref, usePrefsContext} from '../../store/prefs';
 import {storyWithId, useStoriesContext} from '../../store/stories';
 import {useLivePreview} from '../../store/use-live-preview';
 import {
+	canMoveSugarCubeOn,
 	emptyPreviewStorage,
 	moveHarloweSession,
+	moveSugarCubeOn,
 	PreviewStorage,
 	resumeHarloweSessionInDebugMode,
 	withPreviewStorage
@@ -90,6 +92,15 @@ const InnerLivePreviewDialog: React.FC<LivePreviewDialogProps> = props => {
 			}
 
 			frameHtml = resumeHarloweSessionInDebugMode(frameHtml);
+		} else if (
+			canMoveSugarCubeOn(story.storyFormat, story.storyFormatVersion)
+		) {
+			// The same goes for SugarCube, but it's the story itself that moves
+			// on, once it's resumed.
+
+			if (startPassage) {
+				frameHtml = moveSugarCubeOn(frameHtml, startPassage.name);
+			}
 		} else if (startId !== previousStartId.current) {
 			// We don't know how to do that with other story formats, so the story
 			// has to start over when the passage it starts at changes.

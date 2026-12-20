@@ -1,18 +1,24 @@
 import {createHash, webcrypto} from 'crypto';
 import {TextDecoder, TextEncoder} from 'util';
 import {
+	checkConnection,
 	ConflictError,
+	connectionLost,
 	deleteObject,
 	endSession,
 	getObject,
+	isConnected,
 	listObjects,
 	objectUrl,
+	OfflineError,
 	publicUrl,
 	putObject,
 	RemoteStorageError,
+	resetConnection,
 	SignedOutError,
 	storyKey,
-	storyNameFromKey
+	storyNameFromKey,
+	subscribeToConnection
 } from '../client';
 
 interface FakeResponseInit {
@@ -83,6 +89,7 @@ describe('remote storage client', () => {
 		(globalThis as any).TextEncoder = TextEncoder;
 		fetchMock = jest.fn();
 		(globalThis as any).fetch = fetchMock;
+		resetConnection();
 	});
 
 	afterEach(() => {
@@ -514,6 +521,140 @@ describe('remote storage client', () => {
 		it('rejects if the request fails', async () => {
 			fetchMock.mockResolvedValue(fakeResponse({status: 500}));
 			await expect(endSession()).rejects.toBeInstanceOf(RemoteStorageError);
+		});
+	});
+
+	describe("when online storage can't be reached", () => {
+		it('rejects with an OfflineError', async () => {
+			fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+			const error = await getObject('key').catch(e => e);
+
+			expect(error).toBeInstanceOf(OfflineError);
+			expect(error).toBeInstanceOf(RemoteStorageError);
+			expect(error.name).toBe('OfflineError');
+			expect(error.message).toContain('Failed to fetch');
+		});
+
+		it("doesn't treat a refusal or a failure by storage as being offline", async () => {
+			for (const status of [401, 403, 500, 503]) {
+				fetchMock.mockResolvedValue(fakeResponse({status}));
+				expect(await getObject('key').catch(e => e)).not.toBeInstanceOf(
+					OfflineError
+				);
+			}
+		});
+	});
+
+	describe('keeping track of the connection', () => {
+		it("doesn't know whether there's a connection until something is tried", () =>
+			expect(isConnected()).toBeUndefined());
+
+		it('knows there is one once anything is answered, even with a refusal', async () => {
+			fetchMock.mockResolvedValue(fakeResponse({status: 401}));
+			await getObject('key').catch(() => {});
+			expect(isConnected()).toBe(true);
+		});
+
+		it("knows there isn't one once a request fails to get through", async () => {
+			fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+			await getObject('key').catch(() => {});
+			expect(isConnected()).toBe(false);
+		});
+
+		it('takes the word of connectionLost()', () => {
+			connectionLost();
+			expect(isConnected()).toBe(false);
+		});
+
+		it('tells listeners when it changes, until they unsubscribe', async () => {
+			const listener = jest.fn();
+			const unsubscribe = subscribeToConnection(listener);
+
+			fetchMock.mockResolvedValue(fakeResponse({body: '{}'}));
+			await getObject('key');
+			await getObject('key');
+			expect(listener.mock.calls).toEqual([[true]]);
+			fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+			await getObject('key').catch(() => {});
+			expect(listener.mock.calls).toEqual([[true], [false]]);
+			unsubscribe();
+			fetchMock.mockResolvedValue(fakeResponse({body: '{}'}));
+			await getObject('key');
+			expect(listener).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('giving up on a slow connection', () => {
+		beforeEach(() => jest.useFakeTimers());
+		afterEach(() => jest.useRealTimers());
+
+		// Stands in for a request that never gets an answer, but can be
+		// abandoned.
+
+		function hangingFetch() {
+			fetchMock.mockImplementation(
+				(_, {signal}: RequestInit) =>
+					new Promise((resolve, reject) =>
+						signal?.addEventListener('abort', () =>
+							reject(new Error('mock-aborted'))
+						)
+					)
+			);
+		}
+
+		it('rejects with an OfflineError once the time limit passes', async () => {
+			hangingFetch();
+
+			const result = getObject('key', {timeout: 5000}).catch(e => e);
+
+			jest.advanceTimersByTime(4999);
+			expect(isConnected()).toBeUndefined();
+			jest.advanceTimersByTime(1);
+			expect(await result).toBeInstanceOf(OfflineError);
+			expect(isConnected()).toBe(false);
+		});
+
+		it('applies the limit to listing too', async () => {
+			hangingFetch();
+
+			const result = listObjects('stories/', {timeout: 5000}).catch(e => e);
+
+			jest.advanceTimersByTime(5000);
+			expect(await result).toBeInstanceOf(OfflineError);
+		});
+
+		it('sets no limit unless asked to', async () => {
+			fetchMock.mockResolvedValue(fakeResponse({body: '{}'}));
+			await getObject('key');
+			expect(fetchMock.mock.calls[0][1].signal).toBeUndefined();
+		});
+
+		it("doesn't abandon a request that was answered in time", async () => {
+			fetchMock.mockResolvedValue(fakeResponse({body: 'mock-body'}));
+			expect((await getObject('key', {timeout: 5000}))?.body).toBe('mock-body');
+			expect(jest.getTimerCount()).toBe(0);
+		});
+	});
+
+	describe('checkConnection()', () => {
+		it('asks whether there is a session, and resolves to true if answered', async () => {
+			fetchMock.mockResolvedValue(fakeResponse({status: 204}));
+			expect(await checkConnection()).toBe(true);
+			expect(fetchMock.mock.calls[0][0]).toBe('/auth/session');
+			expect(isConnected()).toBe(true);
+		});
+
+		it('counts being told the user is signed out as an answer', async () => {
+			fetchMock.mockResolvedValue(fakeResponse({status: 401}));
+			expect(await checkConnection()).toBe(true);
+			expect(isConnected()).toBe(true);
+		});
+
+		it("resolves to false if there's no answer", async () => {
+			fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+			expect(await checkConnection()).toBe(false);
+			expect(isConnected()).toBe(false);
 		});
 	});
 });

@@ -3,6 +3,7 @@ import {isElectronRenderer} from '../util/is-electron';
 import {isRemoteStorage} from '../util/storage-mode';
 import {TwineElectronWindow} from '../electron/shared';
 import {flushSaves} from './persistence/remote/save-status';
+import {flushLocalWrites} from './persistence/remote/stories/story-files';
 import {remotePassageId, remoteStoryId} from './persistence/remote/stories/ids';
 import {Story, useStoriesContext} from './stories';
 
@@ -15,7 +16,8 @@ export interface UseStoryLaunchProps {
 /**
  * Opens a route of the app in a new tab, when stories are kept in online
  * storage. The new tab loads stories from there, so we need to make sure
- * everything's been saved first.
+ * everything's been saved first. If it can't be, because there's no
+ * connection, the new tab finds the latest changes in the offline copy.
  *
  * @param route - function returning the route to open, given IDs of the story
  * and passage as they'll be in the new tab
@@ -33,6 +35,7 @@ async function launchFromRemoteStorage(
 	const tab = window.open('about:blank', '_blank');
 
 	await flushSaves();
+	await flushLocalWrites();
 
 	// In the new tab, IDs come from what's saved, which may not be the IDs we
 	// have here--for a passage that was just created, say.
